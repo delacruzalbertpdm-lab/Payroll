@@ -22,6 +22,9 @@ const fmt = (val) => {
   return n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const round3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+
 export default function PayrollSheetView({
   sites,
   employees,
@@ -303,15 +306,13 @@ export default function PayrollSheetView({
                   OVERTIME
                 </th>
                 {showFullColumns && (
-                  <>
-                    <th colSpan={4} style={{ background: '#4338ca' }}>
-                      REST DAY
-                    </th>
-                    <th colSpan={8} style={{ background: '#6d28d9' }}>
-                      HOLIDAY (REGULAR & SPECIAL)
-                    </th>
-                  </>
+                  <th colSpan={4} style={{ background: '#4338ca' }}>
+                    REST DAY
+                  </th>
                 )}
+                <th colSpan={showFullColumns ? 8 : 4} style={{ background: '#6d28d9' }}>
+                  HOLIDAY (REGULAR &amp; SPECIAL)
+                </th>
                 <th rowSpan={2}>SSS RATE</th>
                 <th rowSpan={2}>GCASH CHARGE</th>
                 <th rowSpan={2} style={{ background: '#0369a1' }}>
@@ -335,7 +336,7 @@ export default function PayrollSheetView({
               <tr className="sub-header">
                 {/* Regular */}
                 <th>DAILY RATE</th>
-                <th>NO. OF DAYS</th>
+                <th title="Regular Hours Worked (8 hrs = 1 day)">REG HRS</th>
                 <th>AMOUNT</th>
                 {/* Overtime */}
                 <th>NO. OF HRS</th>
@@ -349,13 +350,21 @@ export default function PayrollSheetView({
                     <th>AMOUNT</th>
                     <th>RD OT HRS</th>
                     <th>AMOUNT</th>
-                    {/* Holiday */}
-                    <th>REG HOL DAYS</th>
-                    <th>AMOUNT</th>
+                  </>
+                )}
+                {/* Holiday (Always visible: Reg & Spec Hours + Amount) */}
+                <th title="Regular Holiday Hours Worked (Double Pay / +100%)">REG HOL (HRS)</th>
+                <th>AMOUNT</th>
+                {showFullColumns && (
+                  <>
                     <th>REG HOL OT</th>
                     <th>AMOUNT</th>
-                    <th>SPEC HOL DAYS</th>
-                    <th>AMOUNT</th>
+                  </>
+                )}
+                <th title="Special Non-Working Holiday Hours Worked (+30%)">SPEC HOL (HRS)</th>
+                <th>AMOUNT</th>
+                {showFullColumns && (
+                  <>
                     <th>SPEC HOL OT</th>
                     <th>AMOUNT</th>
                   </>
@@ -415,18 +424,24 @@ export default function PayrollSheetView({
                     <td className="mono" style={{ textAlign: 'right', color: '#475569', fontWeight: 600 }}>
                       ₱{fmt(r.daily_rate)}
                     </td>
-                    {/* Days Worked */}
+                    {/* Regular Hours Worked (8 hrs = 1 day) */}
                     <td style={{ textAlign: 'right', background: '#eff6ff' }}>
                       <input
                         type="number"
                         step="0.5"
+                        min="0"
                         className="cell-input"
                         style={{ width: 58, fontWeight: 700, color: '#1d4ed8' }}
-                        value={r.days_worked}
-                        onChange={(e) =>
-                          onUpdateRecord(r.id, { days_worked: parseFloat(e.target.value) || 0 })
-                        }
+                        title="Regular Hours Worked (8 hrs = 1 day)"
+                        value={round2((parseFloat(r.days_worked) || 0) * 8)}
+                        onChange={(e) => {
+                          const hrs = parseFloat(e.target.value) || 0;
+                          onUpdateRecord(r.id, { days_worked: round3(hrs / 8) });
+                        }}
                       />
+                      <div style={{ fontSize: 10, color: '#64748b', marginTop: 1 }}>
+                        {round2(parseFloat(r.days_worked) || 0)}d
+                      </div>
                     </td>
                     {/* Regular Amount */}
                     <td className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>
@@ -504,23 +519,32 @@ export default function PayrollSheetView({
                         <td className="mono" style={{ textAlign: 'right' }}>
                           {fmt(r.rest_day_ot_amount)}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <input
-                            type="number"
-                            step="0.5"
-                            className="cell-input"
-                            style={{ width: 54 }}
-                            value={r.reg_holiday_days}
-                            onChange={(e) =>
-                              onUpdateRecord(r.id, {
-                                reg_holiday_days: parseFloat(e.target.value) || 0,
-                              })
-                            }
-                          />
-                        </td>
-                        <td className="mono" style={{ textAlign: 'right' }}>
-                          {fmt(r.reg_holiday_amount)}
-                        </td>
+                      </>
+                    )}
+
+                    {/* Regular Holiday Hours (Always visible, Double Pay) */}
+                    <td style={{ textAlign: 'right', background: '#f5f3ff' }}>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        className="cell-input"
+                        style={{ width: 56, fontWeight: 700, color: '#6d28d9' }}
+                        title="Regular Holiday Hours Worked (8 hrs = 1 day, Double Pay)"
+                        value={round2((parseFloat(r.reg_holiday_days) || 0) * 8)}
+                        onChange={(e) => {
+                          const hrs = parseFloat(e.target.value) || 0;
+                          onUpdateRecord(r.id, {
+                            reg_holiday_days: round3(hrs / 8),
+                          });
+                        }}
+                      />
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>
+                      {fmt(r.reg_holiday_amount)}
+                    </td>
+                    {showFullColumns && (
+                      <>
                         <td style={{ textAlign: 'right' }}>
                           <input
                             type="number"
@@ -538,23 +562,32 @@ export default function PayrollSheetView({
                         <td className="mono" style={{ textAlign: 'right' }}>
                           {fmt(r.reg_holiday_ot_amount)}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <input
-                            type="number"
-                            step="0.5"
-                            className="cell-input"
-                            style={{ width: 54 }}
-                            value={r.spec_holiday_days}
-                            onChange={(e) =>
-                              onUpdateRecord(r.id, {
-                                spec_holiday_days: parseFloat(e.target.value) || 0,
-                              })
-                            }
-                          />
-                        </td>
-                        <td className="mono" style={{ textAlign: 'right' }}>
-                          {fmt(r.spec_holiday_amount)}
-                        </td>
+                      </>
+                    )}
+
+                    {/* Special Non-Working Holiday Hours (Always visible, +30%) */}
+                    <td style={{ textAlign: 'right', background: '#f5f3ff' }}>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        className="cell-input"
+                        style={{ width: 56, fontWeight: 700, color: '#6d28d9' }}
+                        title="Special Non-Working Holiday Hours Worked (8 hrs = 1 day, +30%)"
+                        value={round2((parseFloat(r.spec_holiday_days) || 0) * 8)}
+                        onChange={(e) => {
+                          const hrs = parseFloat(e.target.value) || 0;
+                          onUpdateRecord(r.id, {
+                            spec_holiday_days: round3(hrs / 8),
+                          });
+                        }}
+                      />
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>
+                      {fmt(r.spec_holiday_amount)}
+                    </td>
+                    {showFullColumns && (
+                      <>
                         <td style={{ textAlign: 'right' }}>
                           <input
                             type="number"
@@ -939,7 +972,39 @@ export default function PayrollSheetView({
                       <td className="mono" style={{ textAlign: 'right' }}>
                         {fmt(sum('night_diff_amount'))}
                       </td>
-                      <td colSpan={12}></td>
+                      <td colSpan={4}></td>
+                    </>
+                  )}
+                  <td className="mono" style={{ textAlign: 'right' }}>
+                    {fmt(sum('reg_holiday_days') * 8)}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right' }}>
+                    {fmt(sum('reg_holiday_amount'))}
+                  </td>
+                  {showFullColumns && (
+                    <>
+                      <td className="mono" style={{ textAlign: 'right' }}>
+                        {fmt(sum('reg_holiday_ot_hours'))}
+                      </td>
+                      <td className="mono" style={{ textAlign: 'right' }}>
+                        {fmt(sum('reg_holiday_ot_amount'))}
+                      </td>
+                    </>
+                  )}
+                  <td className="mono" style={{ textAlign: 'right' }}>
+                    {fmt(sum('spec_holiday_days') * 8)}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right' }}>
+                    {fmt(sum('spec_holiday_amount'))}
+                  </td>
+                  {showFullColumns && (
+                    <>
+                      <td className="mono" style={{ textAlign: 'right' }}>
+                        {fmt(sum('spec_holiday_ot_hours'))}
+                      </td>
+                      <td className="mono" style={{ textAlign: 'right' }}>
+                        {fmt(sum('spec_holiday_ot_amount'))}
+                      </td>
                     </>
                   )}
                   <td className="mono" style={{ textAlign: 'right' }}>

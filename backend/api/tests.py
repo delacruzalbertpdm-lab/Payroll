@@ -15,7 +15,7 @@ class PayrollSystemEndToEndTests(TestCase):
         UserProfile.objects.create(user=self.hr_user, role='HR_STAFF')
 
     def test_01_signup_login_and_role_permissions(self):
-        # Signup new HR user
+        # Unauthenticated signup is forbidden
         res = self.client.post(
             '/api/auth/signup/',
             data=json.dumps({
@@ -26,7 +26,36 @@ class PayrollSystemEndToEndTests(TestCase):
             }),
             content_type='application/json',
         )
+        self.assertEqual(res.status_code, 401)
+
+        # HR_STAFF cannot access /api/users/
+        self.client.force_login(self.hr_user)
+        res = self.client.get('/api/users/')
+        self.assertEqual(res.status_code, 403)
+
+        # ADMIN creates new HR_STAFF account via /api/users/
+        self.client.force_login(self.admin_user)
+        res = self.client.post(
+            '/api/users/',
+            data=json.dumps({
+                'username': 'newhr',
+                'password': 'Password123!',
+                'confirm_password': 'Password123!',
+                'role': 'HR_STAFF',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(res.status_code, 201)
+        created_user_id = res.json()['user']['id']
+
+        # ADMIN can deactivate account via PATCH /api/users/<id>/
+        res = self.client.patch(
+            f'/api/users/{created_user_id}/',
+            data=json.dumps({'is_active': False}),
+            content_type='application/json',
+        )
         self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()['user']['is_active'])
 
         # Login as HR_STAFF
         res = self.client.post(

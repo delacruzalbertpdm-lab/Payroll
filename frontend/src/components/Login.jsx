@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { LockKeyhole, User, LogIn } from 'lucide-react';
 
-export default function Login({ onLogin, onShowSignup }) {
+export default function Login({ onLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -63,15 +63,8 @@ export default function Login({ onLogin, onShowSignup }) {
           {loading ? 'Signing in...' : 'LOGIN'}
         </button>
 
-        <p className="auth-footer">
-          Don't have an account?{' '}
-          <button
-            type="button"
-            className="auth-link"
-            onClick={onShowSignup}
-          >
-            Sign Up
-          </button>
+        <p className="auth-footer" style={{ color: '#64748b', fontSize: 12 }}>
+          Accounts are created and managed by your System Administrator.
         </p>
       </form>
     </div>

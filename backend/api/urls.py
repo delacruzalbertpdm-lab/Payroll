@@ -22,5 +22,7 @@ urlpatterns = [
     path('auth/status/', views.auth_status_view, name='auth-status'),
     path('auth/logout/', views.logout_view, name='logout'),
     path('audit-logs/', views.audit_log_view, name='audit-logs'),
+    path('users/', views.users_view, name='users'),
+    path('users/<int:user_id>/', views.users_view, name='user-detail'),
 ]
 

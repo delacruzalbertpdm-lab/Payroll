@@ -11,6 +11,7 @@ import {
   Calendar,
   ClipboardList,
   Home,
+  UserCog,
 } from 'lucide-react';
 
 import {
@@ -30,7 +31,6 @@ import {
   deleteHolidayApi,
   applyPeriodHolidaysApi,
   loginApi,
-  signupApi,
   checkAuthApi,
   logoutApi,
 } from './services/api';
@@ -48,9 +48,9 @@ import BenefitsModule from './components/BenefitsModule';
 import PayslipsModule from './components/PayslipsModule';
 import HolidayCalendarModule from './components/HolidayCalendarModule';
 import AuditLogModule from './components/AuditLogModule';
+import StaffAccountsModule from './components/StaffAccountsModule';
 import DashboardView from './components/DashboardView';
 import Login from './components/Login';
-import Signup from './components/Signup';
 import './auth.css';
 
 export default function App() {
@@ -68,7 +68,6 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState('HR_STAFF');
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [showSignup, setShowSignup] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -125,10 +124,6 @@ export default function App() {
     setUserRole(res.role || 'HR_STAFF');
     setIsAuthenticated(true);
     await loadData();
-  };
-
-  const handleSignup = async (username, password, confirmPassword, role) => {
-    await signupApi(username, password, confirmPassword, role);
   };
 
   const handleLogout = async () => {
@@ -244,11 +239,7 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return showSignup ? (
-      <Signup onSignup={handleSignup} onShowLogin={() => setShowSignup(false)} />
-    ) : (
-      <Login onLogin={handleLogin} onShowSignup={() => setShowSignup(true)} />
-    );
+    return <Login onLogin={handleLogin} />;
   }
 
   return (
@@ -317,6 +308,15 @@ export default function App() {
           <>
             <div className="nav-section-label">Administration</div>
             <div className="nav-list">
+              <button
+                className={`nav-btn ${activeTab === 'staff' ? 'active' : ''}`}
+                onClick={() => setActiveTab('staff')}
+              >
+                <span className="nav-btn-left">
+                  <UserCog size={17} />
+                  <span>HR Staff Accounts</span>
+                </span>
+              </button>
               <button
                 className={`nav-btn ${activeTab === 'audit' ? 'active' : ''}`}
                 onClick={() => setActiveTab('audit')}
@@ -546,6 +546,7 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'staff' && userRole === 'ADMIN' && <StaffAccountsModule />}
               {activeTab === 'audit' && userRole === 'ADMIN' && <AuditLogModule />}
             </>
           )}

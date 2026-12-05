@@ -30,6 +30,11 @@ export default function FinanceSummaryView({
     (cash.totals.man_hours_days || 0) +
     (cash.totals.man_hours_ot || 0);
 
+  const totalRegHolHours =
+    (gcash.totals.reg_holiday_hours || 0) + (cash.totals.reg_holiday_hours || 0);
+  const totalSpecHolHours =
+    (gcash.totals.spec_holiday_hours || 0) + (cash.totals.spec_holiday_hours || 0);
+
   return (
     <div>
       {/* Executive KPI Cards */}
@@ -89,8 +94,9 @@ export default function FinanceSummaryView({
           </div>
           <div className="kpi-value mono">{fmt(totalManHours)} hrs</div>
           <div className="kpi-sub">
-            Regular (Days×8): {fmt((gcash.totals.man_hours_days || 0) + (cash.totals.man_hours_days || 0))} • OT:{' '}
-            {fmt((gcash.totals.man_hours_ot || 0) + (cash.totals.man_hours_ot || 0))}
+            Regular: {fmt((gcash.totals.man_hours_days || 0) + (cash.totals.man_hours_days || 0))} • OT:{' '}
+            {fmt((gcash.totals.man_hours_ot || 0) + (cash.totals.man_hours_ot || 0))} • Reg Hol:{' '}
+            {fmt(totalRegHolHours)} • Spec Hol: {fmt(totalSpecHolHours)}
           </div>
         </div>
       </div>
@@ -122,6 +128,8 @@ export default function FinanceSummaryView({
                 <th>NO. OF EMPLOYEES</th>
                 <th>MAN HOURS (DAYS)</th>
                 <th>MAN HOURS (OT)</th>
+                <th style={{ background: '#6d28d9' }}>REG HOL (HRS)</th>
+                <th style={{ background: '#6d28d9' }}>SPEC HOL (HRS)</th>
                 <th style={{ background: '#0369a1' }}>GROSS</th>
                 <th>OFFICE VALE</th>
                 <th>SSS CONTRIB</th>
@@ -171,6 +179,12 @@ export default function FinanceSummaryView({
                   </td>
                   <td className="mono" style={{ textAlign: 'right' }}>
                     {fmt(r.man_hours_ot)}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right', color: '#6d28d9', fontWeight: 600 }}>
+                    {fmt(r.reg_holiday_hours)}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right', color: '#6d28d9', fontWeight: 600 }}>
+                    {fmt(r.spec_holiday_hours)}
                   </td>
                   <td className="mono" style={{ textAlign: 'right', fontWeight: 700, background: '#f0f9ff' }}>
                     {fmt(r.gross_pay)}
@@ -223,6 +237,12 @@ export default function FinanceSummaryView({
                 </td>
                 <td className="mono" style={{ textAlign: 'right' }}>
                   {fmt(gcash.totals.man_hours_ot)}
+                </td>
+                <td className="mono" style={{ textAlign: 'right', color: '#6d28d9' }}>
+                  {fmt(gcash.totals.reg_holiday_hours)}
+                </td>
+                <td className="mono" style={{ textAlign: 'right', color: '#6d28d9' }}>
+                  {fmt(gcash.totals.spec_holiday_hours)}
                 </td>
                 <td className="mono" style={{ textAlign: 'right' }}>
                   ₱{fmt(gcash.totals.gross_pay)}
@@ -331,6 +351,8 @@ export default function FinanceSummaryView({
                 <th>NO. OF EMPLOYEES</th>
                 <th>MAN HOURS (DAYS)</th>
                 <th>MAN HOURS (OT)</th>
+                <th style={{ background: '#6d28d9' }}>REG HOL (HRS)</th>
+                <th style={{ background: '#6d28d9' }}>SPEC HOL (HRS)</th>
                 <th style={{ background: '#0369a1' }}>GROSS</th>
                 <th>OFFICE VALE</th>
                 <th>SSS / HDMF / PHIC</th>
@@ -373,6 +395,12 @@ export default function FinanceSummaryView({
                   </td>
                   <td className="mono" style={{ textAlign: 'right' }}>
                     {fmt(r.man_hours_ot)}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right', color: '#6d28d9', fontWeight: 600 }}>
+                    {fmt(r.reg_holiday_hours)}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right', color: '#6d28d9', fontWeight: 600 }}>
+                    {fmt(r.spec_holiday_hours)}
                   </td>
                   <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>
                     {fmt(r.gross_pay)}
@@ -417,6 +445,12 @@ export default function FinanceSummaryView({
                 </td>
                 <td className="mono" style={{ textAlign: 'right' }}>
                   {fmt(cash.totals.man_hours_ot)}
+                </td>
+                <td className="mono" style={{ textAlign: 'right', color: '#6d28d9' }}>
+                  {fmt(cash.totals.reg_holiday_hours)}
+                </td>
+                <td className="mono" style={{ textAlign: 'right', color: '#6d28d9' }}>
+                  {fmt(cash.totals.spec_holiday_hours)}
                 </td>
                 <td className="mono" style={{ textAlign: 'right' }}>
                   ₱{fmt(cash.totals.gross_pay)}

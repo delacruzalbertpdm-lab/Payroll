@@ -552,6 +552,8 @@ export function computeFinanceSummary(sites, records) {
       employee_count: 0,
       man_hours_days: 0,
       man_hours_ot: 0,
+      reg_holiday_hours: 0,
+      spec_holiday_hours: 0,
       gross_pay: 0,
       office_vale_deduction: 0,
       sss_contribution: 0,
@@ -587,6 +589,12 @@ export function computeFinanceSummary(sites, records) {
         siteRecs.reduce((acc, r) => acc + (parseFloat(r.days_worked) || 0) * 8.0, 0)
       );
       const manHoursOt = sumField('ot_hours');
+      const regHolidayHours = round2(
+        siteRecs.reduce((acc, r) => acc + (parseFloat(r.reg_holiday_days) || 0) * 8.0, 0)
+      );
+      const specHolidayHours = round2(
+        siteRecs.reduce((acc, r) => acc + (parseFloat(r.spec_holiday_days) || 0) * 8.0, 0)
+      );
       const gross = sumField('gross_pay');
       const officeVale = sumField('office_vale_deduction');
 
@@ -597,6 +605,8 @@ export function computeFinanceSummary(sites, records) {
         total_rows: siteRecs.length,
         man_hours_days: manHoursDays,
         man_hours_ot: manHoursOt,
+        reg_holiday_hours: regHolidayHours,
+        spec_holiday_hours: specHolidayHours,
         gross_pay: gross,
         office_vale_deduction: officeVale,
         sss_contribution: sumField('sss_contribution'),

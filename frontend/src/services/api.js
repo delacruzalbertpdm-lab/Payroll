@@ -562,8 +562,8 @@ function getLocalAuthStore() {
   }
   const initial = {
     users: [
-      { username: 'admin', password: 'Admin@2026', role: 'ADMIN' },
-      { username: 'hrstaff', password: 'HrStaff@2026', role: 'HR_STAFF' },
+      { id: 1, username: 'admin', password: 'Admin@2026', role: 'ADMIN', is_active: true, date_joined: new Date().toISOString() },
+      { id: 2, username: 'hrstaff', password: 'HrStaff@2026', role: 'HR_STAFF', is_active: true, date_joined: new Date().toISOString() },
     ],
     currentUser: null,
     logs: [],
@@ -643,6 +643,9 @@ export async function loginApi(username, password) {
   );
   if (!user) {
     throw new Error('Invalid username or password.');
+  }
+  if (user.is_active === false) {
+    throw new Error('This account has been deactivated by the Administrator.');
   }
   store.currentUser = { username: user.username, role: user.role };
   store.logs.unshift({
@@ -780,4 +783,162 @@ export async function createAuditLogApi(action, details = '') {
   });
   saveLocalAuthStore(store);
   return { success: true };
+}
+
+
+export async function fetchUsersApi() {
+  try {
+    const response = await fetch(`${API_BASE}/users/`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) throw new Error(data.error || 'Failed to load accounts.');
+      return data;
+    }
+  } catch (err) {
+    if (!(err instanceof TypeError) && !err.message?.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
+  const store = getLocalAuthStore();
+  return {
+    users: store.users.map((u, idx) => ({
+      id: u.id || idx + 1,
+      username: u.username,
+      role: u.role,
+      is_active: u.is_active !== false,
+      date_joined: u.date_joined || '',
+      last_login: u.last_login || '',
+    })),
+  };
+}
+
+export async function createUserAccountApi(payload) {
+  try {
+    const csrfToken = await getCsrfToken();
+    const response = await fetch(`${API_BASE}/users/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) throw new Error(data.error || 'Failed to create account.');
+      return data;
+    }
+  } catch (err) {
+    if (!(err instanceof TypeError) && !err.message?.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
+  const store = getLocalAuthStore();
+  const cleanUser = String(payload.username || '').trim();
+  if (!cleanUser || !payload.password) throw new Error('Username and password are required.');
+  if (payload.password.length < 8) throw new Error('Password must be at least 8 characters.');
+  if (payload.password !== payload.confirm_password) throw new Error('Passwords do not match.');
+  if (store.users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase())) {
+    throw new Error('Username already exists.');
+  }
+
+  const newUser = {
+    id: Date.now(),
+    username: cleanUser,
+    password: payload.password,
+    role: payload.role || 'HR_STAFF',
+    is_active: true,
+    date_joined: new Date().toISOString(),
+  };
+  store.users.push(newUser);
+  store.logs.unshift({
+    id: Date.now() + 1,
+    username: store.currentUser?.username || 'admin',
+    role: 'ADMIN',
+    action: 'Created Account',
+    details: `Created ${newUser.role} account: ${newUser.username}`,
+    created_at: new Date().toISOString(),
+  });
+  saveLocalAuthStore(store);
+  return { user: { id: newUser.id, username: newUser.username, role: newUser.role, is_active: true, date_joined: newUser.date_joined } };
+}
+
+export async function updateUserAccountApi(userId, patch) {
+  try {
+    const csrfToken = await getCsrfToken();
+    const response = await fetch(`${API_BASE}/users/${userId}/`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken,
+      },
+      body: JSON.stringify(patch),
+    });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) throw new Error(data.error || 'Failed to update account.');
+      return data;
+    }
+  } catch (err) {
+    if (!(err instanceof TypeError) && !err.message?.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
+  const store = getLocalAuthStore();
+  let updated = null;
+  store.users = store.users.map((u, idx) => {
+    const uid = u.id || idx + 1;
+    if (Number(uid) !== Number(userId)) return u;
+    updated = { ...u, ...patch };
+    return updated;
+  });
+  if (updated) {
+    store.logs.unshift({
+      id: Date.now(),
+      username: store.currentUser?.username || 'admin',
+      role: 'ADMIN',
+      action: 'Updated Account',
+      details: `Updated account [${updated.username}]`,
+      created_at: new Date().toISOString(),
+    });
+  }
+  saveLocalAuthStore(store);
+  return { user: updated };
+}
+
+export async function deleteUserAccountApi(userId) {
+  try {
+    const csrfToken = await getCsrfToken();
+    const response = await fetch(`${API_BASE}/users/${userId}/`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken,
+      },
+    });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) throw new Error(data.error || 'Failed to delete account.');
+      return data;
+    }
+  } catch (err) {
+    if (!(err instanceof TypeError) && !err.message?.includes('Failed to fetch')) {
+      throw err;
+    }
+  }
+
+  const store = getLocalAuthStore();
+  store.users = store.users.filter((u, idx) => Number(u.id || idx + 1) !== Number(userId));
+  saveLocalAuthStore(store);
+  return { deleted: true };
 }

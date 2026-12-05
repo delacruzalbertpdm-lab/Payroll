@@ -535,6 +535,8 @@ def build_summary_for_period(period):
             'employee_count': 0,
             'man_hours_days': 0.0,
             'man_hours_ot': 0.0,
+            'reg_holiday_hours': 0.0,
+            'spec_holiday_hours': 0.0,
             'gross_pay': 0.0,
             'office_vale_deduction': 0.0,
             'sss_contribution': 0.0,
@@ -565,6 +567,8 @@ def build_summary_for_period(period):
             emp_with_days = sum(1 for r in site_recs if r.days_worked > 0)
             man_hours_days = sum(to_float(r.days_worked) * 8.0 for r in site_recs)
             man_hours_ot = sum(to_float(r.ot_hours) for r in site_recs)
+            reg_holiday_hours = sum(to_float(r.reg_holiday_days) * 8.0 for r in site_recs)
+            spec_holiday_hours = sum(to_float(r.spec_holiday_days) * 8.0 for r in site_recs)
             gross = sum(to_float(r.gross_pay) for r in site_recs)
             office_vale = sum(to_float(r.office_vale_deduction) for r in site_recs)
             sss_c = sum(to_float(r.sss_contribution) for r in site_recs)
@@ -592,6 +596,8 @@ def build_summary_for_period(period):
                 'total_rows': len(site_recs),
                 'man_hours_days': round(man_hours_days, 2),
                 'man_hours_ot': round(man_hours_ot, 2),
+                'reg_holiday_hours': round(reg_holiday_hours, 2),
+                'spec_holiday_hours': round(spec_holiday_hours, 2),
                 'gross_pay': round(gross, 2),
                 'office_vale_deduction': round(office_vale, 2),
                 'sss_contribution': round(sss_c, 2),
@@ -893,6 +899,16 @@ def signup_view(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'POST required'}, status=405)
 
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Only Admin can create new accounts.'}, status=401)
+
+    requester_profile, _ = UserProfile.objects.get_or_create(
+        user=request.user,
+        defaults={'role': 'HR_STAFF'}
+    )
+    if requester_profile.role != 'ADMIN':
+        return JsonResponse({'error': 'Admin access required to create accounts.'}, status=403)
+
     try:
         data = json.loads(request.body)
 
@@ -916,6 +932,9 @@ def signup_view(request):
         if role not in ['ADMIN', 'HR_STAFF']:
             return JsonResponse({'error': 'Invalid role.'}, status=400)
 
+        if User.objects.filter(username__iexact=username).exists():
+            return JsonResponse({'error': 'Username already exists.'}, status=400)
+
         user = User.objects.create_user(
             username=username,
             password=password
@@ -927,9 +946,9 @@ def signup_view(request):
         )
 
         AuditLog.objects.create(
-            user=user,
-            action='Registered User',
-            details=f'New account registered: {username} - Role: {role}'
+            user=request.user,
+            action='Created Account',
+            details=f'Admin [{request.user.username}] created account: {username} - Role: {role}'
         )
 
         return JsonResponse({
@@ -1078,3 +1097,130 @@ def audit_log_view(request):
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
+
+
+@csrf_protect
+def users_view(request, user_id=None):
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Authentication required.'}, status=401)
+
+    requester_profile, _ = UserProfile.objects.get_or_create(
+        user=request.user,
+        defaults={'role': 'HR_STAFF'}
+    )
+    if requester_profile.role != 'ADMIN':
+        return JsonResponse({'error': 'Admin access only.'}, status=403)
+
+    if request.method == 'GET':
+        users = User.objects.select_related('profile').all().order_by('username')
+        return JsonResponse({
+            'users': [
+                {
+                    'id': u.id,
+                    'username': u.username,
+                    'role': u.profile.role if hasattr(u, 'profile') else ('ADMIN' if u.is_superuser else 'HR_STAFF'),
+                    'is_active': u.is_active,
+                    'date_joined': u.date_joined.isoformat() if u.date_joined else '',
+                    'last_login': u.last_login.isoformat() if u.last_login else '',
+                }
+                for u in users
+            ]
+        })
+
+    if request.method == 'POST':
+        data = json.loads(request.body)
+        username = data.get('username', '').strip()
+        password = data.get('password', '')
+        confirm_password = data.get('confirm_password', password)
+        role = data.get('role', 'HR_STAFF').upper()
+
+        if not username or not password:
+            return JsonResponse({'error': 'Username and password are required.'}, status=400)
+        if len(password) < 8:
+            return JsonResponse({'error': 'Password must be at least 8 characters.'}, status=400)
+        if password != confirm_password:
+            return JsonResponse({'error': 'Passwords do not match.'}, status=400)
+        if role not in ['ADMIN', 'HR_STAFF']:
+            return JsonResponse({'error': 'Invalid role.'}, status=400)
+        if User.objects.filter(username__iexact=username).exists():
+            return JsonResponse({'error': 'Username already exists.'}, status=400)
+
+        new_user = User.objects.create_user(username=username, password=password)
+        UserProfile.objects.create(user=new_user, role=role)
+        create_audit_log(
+            request,
+            'Created Account',
+            f'Created {role} account: {username}'
+        )
+        return JsonResponse({
+            'user': {
+                'id': new_user.id,
+                'username': new_user.username,
+                'role': role,
+                'is_active': new_user.is_active,
+                'date_joined': new_user.date_joined.isoformat() if new_user.date_joined else '',
+                'last_login': '',
+            }
+        }, status=201)
+
+    if request.method in ('PUT', 'PATCH') and user_id:
+        target = User.objects.filter(pk=user_id).first()
+        if not target:
+            return JsonResponse({'error': 'Account not found.'}, status=404)
+
+        data = json.loads(request.body)
+        profile, _ = UserProfile.objects.get_or_create(user=target, defaults={'role': 'HR_STAFF'})
+        changes = []
+
+        if 'is_active' in data:
+            new_active = bool(data['is_active'])
+            if target.id == request.user.id and not new_active:
+                return JsonResponse({'error': 'You cannot deactivate your own active admin account.'}, status=400)
+            if target.is_active != new_active:
+                changes.append(f"active: {target.is_active} -> {new_active}")
+                target.is_active = new_active
+
+        if 'role' in data:
+            new_role = str(data['role']).upper()
+            if new_role in ['ADMIN', 'HR_STAFF'] and profile.role != new_role:
+                changes.append(f"role: {profile.role} -> {new_role}")
+                profile.role = new_role
+                profile.save()
+
+        if data.get('password'):
+            pw = data['password']
+            if len(pw) < 8:
+                return JsonResponse({'error': 'Password must be at least 8 characters.'}, status=400)
+            target.set_password(pw)
+            changes.append('password reset')
+
+        target.save()
+        if changes:
+            create_audit_log(
+                request,
+                'Updated Account',
+                f'Account [{target.username}] ({", ".join(changes)})'
+            )
+        return JsonResponse({
+            'user': {
+                'id': target.id,
+                'username': target.username,
+                'role': profile.role,
+                'is_active': target.is_active,
+                'date_joined': target.date_joined.isoformat() if target.date_joined else '',
+                'last_login': target.last_login.isoformat() if target.last_login else '',
+            }
+        })
+
+    if request.method == 'DELETE' and user_id:
+        target = User.objects.filter(pk=user_id).first()
+        if not target:
+            return JsonResponse({'error': 'Account not found.'}, status=404)
+        if target.id == request.user.id:
+            return JsonResponse({'error': 'You cannot delete your own active admin account.'}, status=400)
+        uname = target.username
+        target.delete()
+        create_audit_log(request, 'Deleted Account', f'Deleted account: {uname}')
+        return JsonResponse({'deleted': True})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
