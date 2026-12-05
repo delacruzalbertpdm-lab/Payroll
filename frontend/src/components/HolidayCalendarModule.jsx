@@ -276,7 +276,7 @@ export default function HolidayCalendarModule({
                 value={viewYear}
                 onChange={(e) => setViewYear(Number(e.target.value))}
               >
-                {[2024, 2025, 2026, 2027, 2028, 2029, 2030].map((yr) => (
+                {Array.from({ length: 27 }, (_, i) => 2024 + i).map((yr) => (
                   <option key={yr} value={yr}>
                     {yr}
                   </option>

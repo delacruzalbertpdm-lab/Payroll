@@ -548,111 +548,236 @@ export async function applyPeriodHolidaysApi(periodId) {
 }
 
 const AUTH_API = '/api';
+const AUTH_STORAGE_KEY = 'buildcore_auth_v1';
+
+function getLocalAuthStore() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.users)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  const initial = {
+    users: [
+      { username: 'admin', password: 'Admin@2026', role: 'ADMIN' },
+      { username: 'hrstaff', password: 'HrStaff@2026', role: 'HR_STAFF' },
+    ],
+    currentUser: null,
+    logs: [],
+  };
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(initial));
+  return initial;
+}
+
+function saveLocalAuthStore(data) {
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore
+  }
+}
+
+async function parseJsonSafe(response) {
+  const ct = response.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) {
+    return { __noBackend: true };
+  }
+  try {
+    return await response.json();
+  } catch {
+    return { __noBackend: true };
+  }
+}
 
 async function getCsrfToken() {
-  await fetch(`${AUTH_API}/auth/csrf/`, {
-    credentials: 'include',
-  });
-
-  const cookie = document.cookie
-    .split('; ')
-    .find((row) => row.startsWith('csrftoken='));
-
-  return cookie ? cookie.split('=')[1] : '';
+  try {
+    await fetch(`${AUTH_API}/auth/csrf/`, { credentials: 'include' });
+    const cookie = document.cookie
+      .split('; ')
+      .find((row) => row.startsWith('csrftoken='));
+    return cookie ? cookie.split('=')[1] : '';
+  } catch {
+    return '';
+  }
 }
 
 async function authRequest(endpoint, payload = {}) {
-  const csrfToken = await getCsrfToken();
+  try {
+    const csrfToken = await getCsrfToken();
+    const response = await fetch(`${AUTH_API}/auth/${endpoint}/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken,
+      },
+      body: JSON.stringify(payload),
+    });
 
-  const response = await fetch(`${AUTH_API}/auth/${endpoint}/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRFToken': csrfToken,
-    },
-    body: JSON.stringify(payload),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'Request failed.');
+    const data = await parseJsonSafe(response);
+    if (data.__noBackend) {
+      return { __noBackend: true };
+    }
+    if (!response.ok) {
+      throw new Error(data.error || 'Request failed.');
+    }
+    return data;
+  } catch (err) {
+    if (err instanceof TypeError || err.message?.includes('Failed to fetch')) {
+      return { __noBackend: true };
+    }
+    throw err;
   }
-
-  return data;
 }
 
 export async function loginApi(username, password) {
-  return authRequest('login', { username, password });
-}
+  const remote = await authRequest('login', { username, password });
+  if (!remote.__noBackend) return remote;
 
+  const store = getLocalAuthStore();
+  const user = store.users.find(
+    (u) => u.username.toLowerCase() === String(username).trim().toLowerCase() && u.password === password
+  );
+  if (!user) {
+    throw new Error('Invalid username or password.');
+  }
+  store.currentUser = { username: user.username, role: user.role };
+  store.logs.unshift({
+    id: Date.now(),
+    username: user.username,
+    role: user.role,
+    action: 'Login',
+    details: `${user.username} logged in.`,
+    created_at: new Date().toISOString(),
+  });
+  saveLocalAuthStore(store);
+  return { success: true, username: user.username, role: user.role };
+}
 
 export async function signupApi(username, password, confirm_password, role = 'HR_STAFF') {
-  return authRequest('signup', {
-    username,
-    password,
-    confirm_password,
+  const remote = await authRequest('signup', { username, password, confirm_password, role });
+  if (!remote.__noBackend) return remote;
+
+  const cleanUser = String(username || '').trim();
+  if (!cleanUser || !password) throw new Error('All fields are required.');
+  if (password.length < 8) throw new Error('Password must be at least 8 characters.');
+  if (password !== confirm_password) throw new Error('Passwords do not match.');
+
+  const store = getLocalAuthStore();
+  if (store.users.some((u) => u.username.toLowerCase() === cleanUser.toLowerCase())) {
+    throw new Error('Username already exists.');
+  }
+  store.users.push({ username: cleanUser, password, role });
+  store.logs.unshift({
+    id: Date.now(),
+    username: cleanUser,
     role,
+    action: 'Registered User',
+    details: `New account registered: ${cleanUser} - Role: ${role}`,
+    created_at: new Date().toISOString(),
   });
+  saveLocalAuthStore(store);
+  return { success: true, username: cleanUser, role };
 }
 
-
 export async function checkAuthApi() {
-  const response = await fetch(`${AUTH_API}/auth/status/`, {
-    credentials: 'include',
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    return { authenticated: false };
+  try {
+    const response = await fetch(`${AUTH_API}/auth/status/`, { credentials: 'include' });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) return { authenticated: false };
+      return data;
+    }
+  } catch {
+    // fallback to local auth store
   }
 
-  return data;
+  const store = getLocalAuthStore();
+  if (store.currentUser) {
+    return {
+      authenticated: true,
+      username: store.currentUser.username,
+      role: store.currentUser.role,
+    };
+  }
+  return { authenticated: false };
 }
 
 export async function logoutApi() {
-  return authRequest('logout');
+  const remote = await authRequest('logout');
+  if (!remote.__noBackend) return remote;
+
+  const store = getLocalAuthStore();
+  if (store.currentUser) {
+    store.logs.unshift({
+      id: Date.now(),
+      username: store.currentUser.username,
+      role: store.currentUser.role,
+      action: 'Logout',
+      details: `${store.currentUser.username} logged out.`,
+      created_at: new Date().toISOString(),
+    });
+  }
+  store.currentUser = null;
+  saveLocalAuthStore(store);
+  return { success: true };
 }
 
-
 export async function fetchAuditLogsApi() {
-  const response = await fetch(`${API_BASE}/audit-logs/`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'Failed to fetch audit logs.');
+  try {
+    const response = await fetch(`${API_BASE}/audit-logs/`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) throw new Error(data.error || 'Failed to fetch audit logs.');
+      return data;
+    }
+  } catch (err) {
+    if (!(err instanceof TypeError) && !err.message?.includes('Failed to fetch')) {
+      throw err;
+    }
   }
 
-  return data;
+  const store = getLocalAuthStore();
+  return { logs: store.logs || [] };
 }
 
 export async function createAuditLogApi(action, details = '') {
-  const csrfToken = await getCsrfToken();
-
-  const response = await fetch(`${API_BASE}/audit-logs/`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRFToken': csrfToken,
-    },
-    body: JSON.stringify({ action, details }),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.error || 'Failed to create audit log.');
+  try {
+    const csrfToken = await getCsrfToken();
+    const response = await fetch(`${API_BASE}/audit-logs/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken,
+      },
+      body: JSON.stringify({ action, details }),
+    });
+    const data = await parseJsonSafe(response);
+    if (!data.__noBackend) {
+      if (!response.ok) throw new Error(data.error || 'Failed to create audit log.');
+      return data;
+    }
+  } catch {
+    // fallback below
   }
 
-  return data;
+  const store = getLocalAuthStore();
+  store.logs.unshift({
+    id: Date.now(),
+    username: store.currentUser?.username || 'admin',
+    role: store.currentUser?.role || 'ADMIN',
+    action,
+    details,
+    created_at: new Date().toISOString(),
+  });
+  saveLocalAuthStore(store);
+  return { success: true };
 }

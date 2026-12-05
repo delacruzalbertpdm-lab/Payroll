@@ -120,3 +120,34 @@ class PayrollSystemEndToEndTests(TestCase):
         res = self.client.post(f'/api/periods/{period.id}/apply-holidays/')
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(res.json()['reg_count'], 1)
+
+    def test_05_hr_benefits_auto_deduct_and_sync(self):
+        self.client.get('/api/bootstrap/')
+        period = PayrollPeriod.objects.first()
+
+        # Update uniform PHIC to 350 & SSS to 500 and apply to open period
+        res = self.client.put(
+            '/api/benefits/',
+            data=json.dumps({
+                'phic_contribution_default': 350,
+                'sss_contribution_default': 500,
+                'apply_to_open_period': True,
+                'period_id': period.id,
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(res.status_code, 200)
+
+        # Verify enrolled employee record got 350 PHIC auto-deducted from net_pay
+        enrolled_rec = PayrollRecord.objects.filter(employee__has_phic=True).first()
+        self.assertIsNotNone(enrolled_rec)
+        self.assertEqual(float(enrolled_rec.phic_contribution), 350.0)
+        self.assertEqual(
+            float(enrolled_rec.net_pay),
+            round(float(enrolled_rec.gross_pay) - float(enrolled_rec.total_deductions), 2),
+        )
+
+        # Verify unenrolled employee record stays at 0 PHIC
+        unenrolled_rec = PayrollRecord.objects.filter(employee__has_phic=False).first()
+        if unenrolled_rec:
+            self.assertEqual(float(unenrolled_rec.phic_contribution), 0.0)
