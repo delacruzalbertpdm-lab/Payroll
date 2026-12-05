@@ -147,69 +147,315 @@ export default function PayrollSheetView({
   };
 
   const handleExportCsv = () => {
-    const headers = [
-      '#',
-      'SITE',
-      'PAYMENT METHOD',
-      'FULL NAME',
-      'DAILY RATE',
-      'NO. OF DAYS',
-      'REGULAR AMOUNT',
-      'OT HRS',
-      'OT AMOUNT',
-      'GCASH CHARGE',
-      'GROSS PAY',
-      'TOTAL OFFICE VALE',
-      'OFFICE VALE DEDUCTION',
-      'VALE BALANCE',
-      'SSS CONTRIBUTION',
-      'HDMF MPL',
-      'PHIC CONTRIBUTION',
-      'SITE VALE',
-      'CORPO',
-      'OTHERS',
-      'TOTAL DEDUCTIONS',
-      'NET PAY',
-      'REMARKS',
+    const csvEscape = (v) => {
+      if (v === null || v === undefined || v === '') return '';
+      const s = String(v);
+      if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    };
+    const toRow = (arr) => arr.map(csvEscape).join(',');
+    const n = (v) => {
+      const x = parseFloat(v);
+      return Number.isFinite(x) ? round2(x) : 0;
+    };
+    const blankOrNum = (v) => {
+      const x = parseFloat(v);
+      return x ? round2(x) : '';
+    };
+    const periodLabel = activePeriod?.period_covered || '';
+
+    const groupHeader = [
+      'FULL NAME ', '', 'REGULAR RATE', '', '', 'OVERTIME', '', '', '',
+      'REST DAY', '', '', '', 'HOLIDAY', '', '', '', '', '', '', '',
+      'SSS RATE', 'GCASH CHARGE', 'GROSS', 'DEDUCTIONS',
+      '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+      'NET', 'SIGNATURE', '', '',
     ];
-    const rows = siteRecords.map((r, i) => [
-      i + 1,
-      `"${r.site_name}"`,
-      r.payment_method,
-      `"${r.employee_name}"`,
-      r.daily_rate,
-      r.days_worked,
-      r.regular_amount,
-      r.ot_hours,
-      r.ot_amount,
-      r.gcash_charge,
-      r.gross_pay,
-      r.total_office_vale,
-      r.office_vale_deduction,
-      r.office_vale_balance,
-      r.sss_contribution,
-      r.hdmf_mpl,
-      r.phic_contribution,
-      r.site_vale,
-      r.corpo,
-      r.others,
-      r.total_deductions,
-      r.net_pay,
-      `"${r.remarks || ''}"`,
-    ]);
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const subHeader = [
+      '', '', 'DAILY RATE', 'NO. OF DAYS', 'AMOUNT',
+      'NO. OF HRS', 'AMOUNT', 'NIGHT DIFFERENTIAL (HRS)', 'AMOUNT',
+      'NO. OF DAYS', 'AMOUNT', 'NO. OF OVERTIME HRS', 'AMOUNT',
+      'REGULAR HOLIDAY ', 'AMOUNT', 'NO. OF OVERTIME HRS', 'AMOUNT',
+      'SPECIAL NON-WORKING HOLIDAY ', 'AMOUNT', 'NO. OF OVERTIME HRS', 'AMOUNT',
+      '', '', '',
+      'TOTAL OFFICE VALE', 'OFFICE VALE DEDUCTION', 'BALANCE',
+      'SSS CONTRIBUTION', 'SSS SALARY LOAN', 'SSS CALAMITY LOAN',
+      'SSS EMERGENCY LOAN', 'SSS RESTRUCTURED', 'SSS CONDONATION (4)',
+      'HDMF CONTRIBUTION', 'HDMF MPL', 'HDMF CL', 'PHIC CONTRIBUTION',
+      'ABULOY', 'SITE VALE', 'CORPO', 'OTHERS',
+      '', '', '', '',
+    ];
+
+    const buildWorkerRow = (r, idx) => [
+      idx + 1,
+      r.employee_name || '',
+      n(r.daily_rate),
+      n(r.days_worked),
+      n(r.regular_amount),
+      blankOrNum(r.ot_hours),
+      n(r.ot_amount),
+      blankOrNum(r.night_diff_hours),
+      n(r.night_diff_amount),
+      blankOrNum(r.rest_day_days),
+      n(r.rest_day_amount),
+      blankOrNum(r.rest_day_ot_hours),
+      n(r.rest_day_ot_amount),
+      blankOrNum(r.reg_holiday_days),
+      n(r.reg_holiday_amount),
+      blankOrNum(r.reg_holiday_ot_hours),
+      n(r.reg_holiday_ot_amount),
+      blankOrNum(r.spec_holiday_days),
+      n(r.spec_holiday_amount),
+      blankOrNum(r.spec_holiday_ot_hours),
+      n(r.spec_holiday_ot_amount),
+      blankOrNum(r.sss_rate),
+      blankOrNum(r.gcash_charge),
+      n(r.gross_pay),
+      blankOrNum(r.total_office_vale),
+      blankOrNum(r.office_vale_deduction),
+      n(r.office_vale_balance),
+      blankOrNum(r.sss_contribution),
+      blankOrNum(r.sss_salary_loan),
+      blankOrNum(r.sss_calamity_loan),
+      blankOrNum(r.sss_emergency_loan),
+      blankOrNum(r.sss_restructured),
+      blankOrNum(r.sss_condonation),
+      blankOrNum(r.hdmf_contribution),
+      blankOrNum(r.hdmf_mpl),
+      blankOrNum(r.hdmf_cl),
+      blankOrNum(r.phic_contribution),
+      blankOrNum(r.abuloy),
+      blankOrNum(r.site_vale),
+      blankOrNum(r.corpo),
+      blankOrNum(r.others),
+      n(r.net_pay),
+      '',
+      n(r.net_pay),
+      r.is_signed ? 'True' : '',
+      r.remarks || '',
+    ];
+
+    const buildSectionTotals = (rows) => {
+      const sumF = (f) => round2(rows.reduce((a, r) => a + (parseFloat(r[f]) || 0), 0));
+      const activeCnt = rows.filter((r) => (parseFloat(r.days_worked) || 0) > 0).length;
+      const totNet = sumF('net_pay');
+      const totDed = sumF('total_deductions');
+      const totalRow = [
+        activeCnt, 'TOTAL:', '',
+        round2(sumF('days_worked') * 8), '',
+        sumF('ot_hours'), '',
+        sumF('night_diff_hours'), '',
+        '', '',
+        sumF('rest_day_ot_hours'), '',
+        round2(sumF('reg_holiday_days') * 8), '',
+        sumF('reg_holiday_ot_hours'), '',
+        round2(sumF('spec_holiday_days') * 8), '',
+        sumF('spec_holiday_ot_hours'), '',
+        '', '',
+        sumF('gross_pay'), '',
+        sumF('office_vale_deduction'), '',
+        sumF('sss_contribution'), sumF('sss_salary_loan'), sumF('sss_calamity_loan'),
+        sumF('sss_emergency_loan'), sumF('sss_restructured'), sumF('sss_condonation'),
+        sumF('hdmf_contribution'), sumF('hdmf_mpl'), sumF('hdmf_cl'), sumF('phic_contribution'),
+        sumF('abuloy'), sumF('site_vale'), sumF('corpo'), sumF('others'),
+        totNet, '', totNet, 'True', '',
+      ];
+      const dedRow = new Array(45).fill('');
+      dedRow[23] = totDed;
+      const netRow = new Array(45).fill('');
+      netRow[23] = totNet;
+      return [totalRow, dedRow, netRow];
+    };
+
+    const lines = [];
+    const targetSites =
+      selectedSiteId === 'ALL'
+        ? sites.filter((s) => siteRecords.some((r) => Number(r.site_id) === Number(s.id)))
+        : sites.filter((s) => Number(s.id) === Number(selectedSiteId));
+
+    const gcashSummaryRows = [];
+    const cashSummaryRows = [];
+
+    targetSites.forEach((site) => {
+      const siteRecs = siteRecords.filter((r) => Number(r.site_id) === Number(site.id));
+      const siteGcash = siteRecs.filter((r) => r.payment_method === 'GCASH');
+      const siteCash = siteRecs.filter((r) => r.payment_method === 'CASH');
+      const siteTitle = site.full_title || `${site.code} ${site.name}`;
+
+      if (siteGcash.length > 0 && (paymentFilter === 'ALL' || paymentFilter === 'GCASH')) {
+        lines.push(toRow(['', 'WEEKLY PAYROLL REPORT']));
+        lines.push('');
+        const meta = new Array(40).fill('');
+        meta[0] = 'NAME OF PROJECT: ';
+        meta[2] = siteTitle;
+        meta[33] = 'PERIOD COVERED:';
+        meta[38] = periodLabel;
+        lines.push(toRow(meta));
+        lines.push('');
+        lines.push(toRow(groupHeader));
+        lines.push(toRow(subHeader));
+        siteGcash.forEach((r, idx) => lines.push(toRow(buildWorkerRow(r, idx))));
+        buildSectionTotals(siteGcash).forEach((row) => lines.push(toRow(row)));
+        lines.push('');
+
+        const sumF = (f) => round2(siteGcash.reduce((a, r) => a + (parseFloat(r[f]) || 0), 0));
+        const gross = sumF('gross_pay');
+        const ov = sumF('office_vale_deduction');
+        gcashSummaryRows.push({
+          siteTitle,
+          empCount: siteGcash.filter((r) => (parseFloat(r.days_worked) || 0) > 0).length,
+          manHoursDays: round2(sumF('days_worked') * 8),
+          manHoursOt: sumF('ot_hours'),
+          gross,
+          ov,
+          sss_contribution: sumF('sss_contribution'),
+          sss_salary_loan: sumF('sss_salary_loan'),
+          sss_calamity_loan: sumF('sss_calamity_loan'),
+          sss_emergency_loan: sumF('sss_emergency_loan'),
+          sss_restructured: sumF('sss_restructured'),
+          sss_condonation: sumF('sss_condonation'),
+          hdmf_contribution: sumF('hdmf_contribution'),
+          hdmf_mpl: sumF('hdmf_mpl'),
+          hdmf_cl: sumF('hdmf_cl'),
+          phic_contribution: sumF('phic_contribution'),
+          abuloy: sumF('abuloy'),
+          site_vale: sumF('site_vale'),
+          corpo: sumF('corpo'),
+          others: sumF('others'),
+          net_pay: sumF('net_pay'),
+          deducted_to_gcash: round2(gross - ov),
+        });
+      }
+
+      if (siteCash.length > 0 && (paymentFilter === 'ALL' || paymentFilter === 'CASH')) {
+        const meta = new Array(40).fill('');
+        meta[0] = 'NAME OF PROJECT: ';
+        meta[2] = siteTitle;
+        meta[33] = 'PERIOD COVERED:';
+        meta[38] = periodLabel;
+        lines.push(toRow(meta));
+        lines.push('');
+        lines.push(toRow(['', 'CASH']));
+        lines.push(toRow(groupHeader));
+        lines.push(toRow(subHeader));
+        siteCash.forEach((r, idx) => lines.push(toRow(buildWorkerRow(r, idx))));
+        buildSectionTotals(siteCash).forEach((row) => lines.push(toRow(row)));
+        lines.push('');
+
+        const sumF = (f) => round2(siteCash.reduce((a, r) => a + (parseFloat(r[f]) || 0), 0));
+        cashSummaryRows.push({
+          siteTitle,
+          empCount: siteCash.filter((r) => (parseFloat(r.days_worked) || 0) > 0).length,
+          manHoursDays: round2(sumF('days_worked') * 8),
+          manHoursOt: sumF('ot_hours'),
+          gross: sumF('gross_pay'),
+          ov: sumF('office_vale_deduction'),
+          sss_contribution: sumF('sss_contribution'),
+          sss_salary_loan: sumF('sss_salary_loan'),
+          sss_calamity_loan: sumF('sss_calamity_loan'),
+          sss_emergency_loan: sumF('sss_emergency_loan'),
+          sss_restructured: sumF('sss_restructured'),
+          sss_condonation: sumF('sss_condonation'),
+          hdmf_contribution: sumF('hdmf_contribution'),
+          hdmf_mpl: sumF('hdmf_mpl'),
+          hdmf_cl: sumF('hdmf_cl'),
+          phic_contribution: sumF('phic_contribution'),
+          abuloy: sumF('abuloy'),
+          site_vale: sumF('site_vale'),
+          corpo: sumF('corpo'),
+          others: sumF('others'),
+          net_pay: sumF('net_pay'),
+        });
+      }
+    });
+
+    if (gcashSummaryRows.length > 0) {
+      lines.push(toRow([
+        'GCASH ', '', 'PERIOD COVERED:', periodLabel, '', '', '', 'FINANCE DEPARTMENT',
+        '', '', '', '', '', '', '', '', '', '', 'PROJECT IN CHARGE', '', 'ADMIN', 'EMPLOYEE', 'GCASH PORTAL', '', '',
+      ]));
+      lines.push(toRow([
+        '#', 'PROJECT NAME', 'No. of Employees', 'Man Hours (Days)', 'Man Hours (OT)',
+        'GROSS', 'OFFICE VALE', 'SSS CONTRIBUTION', 'SSS SALARY LOAN', 'SSS CALAMITY LOAN',
+        'SSS EMERGENCY LOAN', 'SSS RESTRUCTURED', 'SSS CONDONATION (4)', 'HDMF CONTRIBUTION',
+        'HDMF MPL', 'HDMF CL', 'PHIC CONTRIBUTION', 'ABULOY', 'SITE VALE', 'CORPO', 'OTHERS',
+        'NET PAYROLL', 'DEDUCTED TO GCASH (GROSS LESS OFFICE VALE)', '', '',
+      ]));
+      gcashSummaryRows.forEach((s, idx) => {
+        lines.push(toRow([
+          idx + 1, s.siteTitle, s.empCount, s.manHoursDays, s.manHoursOt,
+          s.gross, s.ov, s.sss_contribution, s.sss_salary_loan, s.sss_calamity_loan,
+          s.sss_emergency_loan, s.sss_restructured, s.sss_condonation, s.hdmf_contribution,
+          s.hdmf_mpl, s.hdmf_cl, s.phic_contribution, s.abuloy, s.site_vale, s.corpo, s.others,
+          s.net_pay, s.deducted_to_gcash, '', '',
+        ]));
+      });
+      const totG = (k) => round2(gcashSummaryRows.reduce((a, r) => a + (r[k] || 0), 0));
+      const gGross = totG('gross');
+      const gOv = totG('ov');
+      const gDeducted = totG('deducted_to_gcash');
+      lines.push(toRow([
+        '', 'TOTAL', totG('empCount'), totG('manHoursDays'), totG('manHoursOt'),
+        gGross, gOv, totG('sss_contribution'), totG('sss_salary_loan'), totG('sss_calamity_loan'),
+        totG('sss_emergency_loan'), totG('sss_restructured'), totG('sss_condonation'), totG('hdmf_contribution'),
+        totG('hdmf_mpl'), totG('hdmf_cl'), totG('phic_contribution'), totG('abuloy'), totG('site_vale'),
+        totG('corpo'), totG('others'), totG('net_pay'), gDeducted, gDeducted, 0,
+      ]));
+      lines.push('');
+      lines.push(toRow(['', 'TOTAL PAYROLL', '', gGross]));
+      lines.push('');
+      lines.push(toRow(['', 'OFFICE VALE (FOR ENCASHMENT)', '', gOv]));
+      lines.push('');
+      lines.push(toRow(['', 'TOTAL PAYROLL DEDUCTED TO GCASH', '', gDeducted]));
+      lines.push('');
+    }
+
+    if (cashSummaryRows.length > 0) {
+      lines.push(toRow([
+        'CASH ', '', 'PERIOD COVERED:', periodLabel, '', '', '', 'FINANCE DEPARTMENT',
+        '', '', '', '', '', '', '', '', '', '', 'PROJECT IN CHARGE', '', 'ADMIN', 'EMPLOYEE', '', '', '',
+      ]));
+      lines.push(toRow([
+        '#', 'PROJECT NAME', 'No. of Employees', 'Man Hours (Days)', 'Man Hours (OT)',
+        'GROSS', 'OFFICE VALE', 'SSS CONTRIBUTION', 'SSS SALARY LOAN', 'SSS CALAMITY LOAN',
+        'SSS EMERGENCY LOAN', 'SSS RESTRUCTURED', 'SSS CONDONATION (4)', 'HDMF CONTRIBUTION',
+        'HDMF MPL', 'HDMF CL', 'PHIC CONTRIBUTION', 'ABULOY', 'SITE VALE', 'CORPO', 'OTHERS',
+        'NET PAYROLL', '', '', '',
+      ]));
+      cashSummaryRows.forEach((s, idx) => {
+        lines.push(toRow([
+          idx + 1, s.siteTitle, s.empCount, s.manHoursDays, s.manHoursOt,
+          s.gross, s.ov, s.sss_contribution, s.sss_salary_loan, s.sss_calamity_loan,
+          s.sss_emergency_loan, s.sss_restructured, s.sss_condonation, s.hdmf_contribution,
+          s.hdmf_mpl, s.hdmf_cl, s.phic_contribution, s.abuloy, s.site_vale, s.corpo, s.others,
+          s.net_pay, '', '', '',
+        ]));
+      });
+      const totC = (k) => round2(cashSummaryRows.reduce((a, r) => a + (r[k] || 0), 0));
+      lines.push(toRow([
+        '', 'TOTAL CASH:', totC('empCount'), totC('manHoursDays'), totC('manHoursOt'),
+        totC('gross'), totC('ov'), totC('sss_contribution'), totC('sss_salary_loan'), totC('sss_calamity_loan'),
+        totC('sss_emergency_loan'), totC('sss_restructured'), totC('sss_condonation'), totC('hdmf_contribution'),
+        totC('hdmf_mpl'), totC('hdmf_cl'), totC('phic_contribution'), totC('abuloy'), totC('site_vale'),
+        totC('corpo'), totC('others'), totC('net_pay'), '', 0, 0,
+      ]));
+      lines.push('');
+      lines.push(toRow(['', 'PREPARED BY: ']));
+    }
+
+    const csvText = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute(
       'download',
-      `Weekly_Payroll_${currentSite ? currentSite.code : 'ALL'}_${activePeriod?.period_covered || ''}.csv`
+      `Weekly_Payroll_${selectedSiteId === 'ALL' ? 'ALL' : currentSite?.code || 'SITE'}_${periodLabel.replace(/[^a-zA-Z0-9_-]+/g, '_')}.csv`
     );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const renderSectionTable = (title, methodBadge, rows, page, setPage) => {
@@ -1104,12 +1350,20 @@ export default function PayrollSheetView({
       {/* Controls Bar */}
       <div
         className="card no-print"
-        style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+        style={{
+          padding: '10px 14px',
+          marginBottom: 16,
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <select
             className="select"
-            style={{ fontWeight: 700, minWidth: 220 }}
+            style={{ fontWeight: 700, minWidth: 210 }}
             value={selectedSiteId}
             onChange={(e) =>
               onSelectSiteId(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
@@ -1128,60 +1382,88 @@ export default function PayrollSheetView({
 
           <div style={{ position: 'relative' }}>
             <Search
-              size={15}
+              size={14}
               style={{ position: 'absolute', left: 10, top: 10, color: '#64748b' }}
             />
             <input
               type="text"
               className="input"
-              style={{ paddingLeft: 32, width: 230 }}
-              placeholder="Search worker name or note..."
+              style={{ paddingLeft: 30, width: 195 }}
+              placeholder="Search worker or note..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 4, background: '#f1f5f9', padding: 4, borderRadius: 8 }}>
+          <div style={{ display: 'flex', gap: 3, background: '#f1f5f9', padding: 3, borderRadius: 8 }}>
             {['ALL', 'GCASH', 'CASH'].map((m) => (
               <button
                 key={m}
                 className="btn btn-sm"
                 style={{
+                  padding: '5px 10px',
                   background: paymentFilter === m ? '#0f172a' : 'transparent',
                   color: paymentFilter === m ? '#fff' : '#475569',
                 }}
                 onClick={() => setPaymentFilter(m)}
               >
-                {m === 'ALL' ? 'Both (GCash + Cash)' : `${m} Only`}
+                {m === 'ALL' ? 'All' : m === 'GCASH' ? 'GCash' : 'Cash'}
               </button>
             ))}
           </div>
-
-          <button
-            className={`btn btn-sm ${showFullColumns ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setShowFullColumns(!showFullColumns)}
-          >
-            <SlidersHorizontal size={14} />
-            {showFullColumns
-              ? 'Hide Night Shift / Holiday / Loan Columns'
-              : 'Show Night Shift, Double Pay, 30% & Loans'}
-          </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            className={`btn btn-sm ${showFullColumns ? 'btn-primary' : 'btn-outline'}`}
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+            onClick={() => setShowFullColumns(!showFullColumns)}
+            title={
+              showFullColumns
+                ? 'Hide Extra Columns (Night Diff, Rest Day, Holiday OT & Loans)'
+                : 'Show Full Columns (Night Diff, Rest Day, Holiday OT & Loans)'
+            }
+            aria-label="Toggle Full Columns"
+          >
+            <SlidersHorizontal size={15} />
+          </button>
           {onApplyPeriodHolidays && (
-            <button className="btn btn-emerald btn-sm" onClick={onApplyPeriodHolidays}>
-              <Sparkles size={14} /> Auto-Apply Period Holidays
+            <button
+              className="btn btn-emerald btn-sm"
+              style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+              onClick={onApplyPeriodHolidays}
+              title="Auto-Apply Period Holidays"
+              aria-label="Auto-Apply Period Holidays"
+            >
+              <Sparkles size={15} />
             </button>
           )}
-          <button className="btn btn-outline btn-sm" onClick={handleExportCsv}>
-            <Download size={14} /> Export CSV
+          <button
+            className="btn btn-outline btn-sm"
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+            onClick={handleExportCsv}
+            title="Export CSV"
+            aria-label="Export CSV"
+          >
+            <Download size={15} />
           </button>
-          <button className="btn btn-outline btn-sm" onClick={() => window.print()}>
-            <Printer size={14} /> Print Sheet
+          <button
+            className="btn btn-outline btn-sm"
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+            onClick={() => window.print()}
+            title="Print Sheet"
+            aria-label="Print Sheet"
+          >
+            <Printer size={15} />
           </button>
-          <button className="btn btn-primary btn-sm" onClick={() => setShowAddModal(true)}>
-            <Plus size={15} /> Add Worker to Payroll
+          <button
+            className="btn btn-primary btn-sm"
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+            onClick={() => setShowAddModal(true)}
+            title="Add Worker to Payroll"
+            aria-label="Add Worker to Payroll"
+          >
+            <Plus size={16} />
           </button>
         </div>
       </div>

@@ -12,6 +12,10 @@ import {
   ClipboardList,
   Home,
   UserCog,
+  CalendarRange,
+  CheckCircle2,
+  Sparkles,
+  X,
 } from 'lucide-react';
 
 import {
@@ -30,6 +34,9 @@ import {
   upsertHolidayApi,
   deleteHolidayApi,
   applyPeriodHolidaysApi,
+  createPeriodApi,
+  updatePeriodApi,
+  deletePeriodApi,
   loginApi,
   checkAuthApi,
   logoutApi,
@@ -49,6 +56,7 @@ import PayslipsModule from './components/PayslipsModule';
 import HolidayCalendarModule from './components/HolidayCalendarModule';
 import AuditLogModule from './components/AuditLogModule';
 import StaffAccountsModule from './components/StaffAccountsModule';
+import PayrollBatchesModule from './components/PayrollBatchesModule';
 import DashboardView from './components/DashboardView';
 import Login from './components/Login';
 import './auth.css';
@@ -58,6 +66,7 @@ export default function App() {
   const [sites, setSites] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [periods, setPeriods] = useState([]);
+  const [selectedPeriodId, setSelectedPeriodId] = useState(null);
   const [records, setRecords] = useState([]);
   const [holidays, setHolidays] = useState(INITIAL_HOLIDAYS);
   const [benefitConfig, setBenefitConfig] = useState(INITIAL_BENEFIT_CONFIG);
@@ -68,13 +77,15 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState('HR_STAFF');
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [holidayToast, setHolidayToast] = useState(null);
 
-  const loadData = async () => {
+  const loadData = async (periodId = selectedPeriodId) => {
     setLoading(true);
-    const data = await fetchBootstrapAndPayroll();
+    const data = await fetchBootstrapAndPayroll(periodId);
     setSites(data.sites || []);
     setEmployees(data.employees || []);
     setPeriods(data.periods || []);
+    setSelectedPeriodId(data.active_period_id || data.periods?.[0]?.id || null);
     setRecords(data.records || []);
     setHolidays(data.holidays || INITIAL_HOLIDAYS);
     setBenefitConfig(data.benefit_config || INITIAL_BENEFIT_CONFIG);
@@ -103,14 +114,38 @@ export default function App() {
     initializeApp();
   }, []);
 
-  const activePeriod = periods[0] || {
-    id: 1,
-    period_covered: 'OCTOBER 30-NOVEMBER 5, 2026',
-    start_date: '2026-10-30',
-    end_date: '2026-11-05',
-    finance_note:
-      'NOTE: HINDI NI-DISBURSE, PAPALITAN NI BOSS SAKIN NG CHEQUE ENCASHMENT EVERY LAST WEEK OF THE MONTH',
-    prepared_by: 'Finance / Payroll Admin',
+  const activePeriod =
+    periods.find((p) => Number(p.id) === Number(selectedPeriodId)) ||
+    periods[0] || {
+      id: 1,
+      period_covered: 'OCTOBER 30-NOVEMBER 5, 2026',
+      start_date: '2026-10-30',
+      end_date: '2026-11-05',
+      finance_note:
+        'NOTE: HINDI NI-DISBURSE, PAPALITAN NI BOSS SAKIN NG CHEQUE ENCASHMENT EVERY LAST WEEK OF THE MONTH',
+      prepared_by: 'Finance / Payroll Admin',
+    };
+
+  const handleSelectPeriod = async (periodId) => {
+    await loadData(Number(periodId));
+  };
+
+  const handleCreatePeriod = async (payload) => {
+    const res = await createPeriodApi(payload);
+    const createdId = res?.period?.id;
+    await loadData(createdId);
+    setActiveTab('payroll');
+  };
+
+  const handleUpdatePeriodStatus = async (periodId, status) => {
+    await updatePeriodApi(periodId, { status });
+    await loadData(selectedPeriodId);
+  };
+
+  const handleDeletePeriod = async (periodId) => {
+    await deletePeriodApi(periodId);
+    const nextId = Number(selectedPeriodId) === Number(periodId) ? null : selectedPeriodId;
+    await loadData(nextId);
   };
 
   const financeSummary = useMemo(
@@ -223,11 +258,39 @@ export default function App() {
   };
 
   const handleApplyPeriodHolidays = async () => {
-    const res = await applyPeriodHolidaysApi(activePeriod.id);
-    if (res?.records) {
-      setRecords(res.records);
+    setHolidayToast({
+      status: 'applying',
+      title: 'Applying Calendar Holidays to Payroll...',
+      detail: `Syncing Regular (+100%) & Special (+30%) holidays for ${activePeriod.period_covered}`,
+    });
+    try {
+      const [res] = await Promise.all([
+        applyPeriodHolidaysApi(activePeriod.id),
+        new Promise((resolve) => setTimeout(resolve, 450)),
+      ]);
+      if (res?.records) {
+        setRecords(res.records);
+      }
+      const totalApplied = res?.applied_holidays || 0;
+      setHolidayToast({
+        status: 'done',
+        title:
+          totalApplied > 0
+            ? `Applied ${totalApplied} Holiday(s) to Payroll!`
+            : 'Holiday Sync Complete',
+        detail:
+          totalApplied > 0
+            ? `${activePeriod.period_covered}: ${res.reg_count || 0} Regular (Double Pay), ${res.spec_count || 0} Special (+30%), ${res.paid_count || 0} Paid Holiday applied.`
+            : `No auto-apply holidays found inside ${activePeriod.period_covered}.`,
+      });
+      setTimeout(() => {
+        setHolidayToast((prev) => (prev?.status === 'done' ? null : prev));
+      }, 4500);
+      return res;
+    } catch (err) {
+      setHolidayToast(null);
+      throw err;
     }
-    return res;
   };
 
   if (checkingAuth) {
@@ -266,6 +329,17 @@ export default function App() {
               <Home size={17} />
               <span>Dashboard</span>
             </span>
+          </button>
+
+          <button
+            className={`nav-btn ${activeTab === 'batches' ? 'active' : ''}`}
+            onClick={() => setActiveTab('batches')}
+          >
+            <span className="nav-btn-left">
+              <CalendarRange size={17} />
+              <span>Cutoff Batches</span>
+            </span>
+            <span className="nav-badge">{periods.length}</span>
           </button>
 
           <button
@@ -415,9 +489,23 @@ export default function App() {
               </div>
               <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Calendar size={13} color="#2563eb" />
-                <span>
-                  Active Period: <strong style={{ color: '#0f172a' }}>{activePeriod.period_covered}</strong>
-                </span>
+                <span>Active Batch:</span>
+                {periods.length > 0 ? (
+                  <select
+                    className="select"
+                    style={{ padding: '2px 8px', fontSize: 12, fontWeight: 700, color: '#0f172a' }}
+                    value={activePeriod.id}
+                    onChange={(e) => handleSelectPeriod(e.target.value)}
+                  >
+                    {periods.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.period_covered} ({p.status || 'OPEN'})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <strong style={{ color: '#0f172a' }}>{activePeriod.period_covered}</strong>
+                )}
                 <span>•</span>
                 <span
                   style={{
@@ -473,6 +561,22 @@ export default function App() {
                   summary={financeSummary}
                   activePeriod={activePeriod}
                   onJumpToSite={handleJumpToSite}
+                />
+              )}
+
+              {activeTab === 'batches' && (
+                <PayrollBatchesModule
+                  periods={periods}
+                  activePeriodId={activePeriod.id}
+                  holidays={holidays}
+                  onSelectPeriod={handleSelectPeriod}
+                  onSelectPeriodAndOpenSheet={async (pid) => {
+                    await handleSelectPeriod(pid);
+                    setActiveTab('payroll');
+                  }}
+                  onCreatePeriod={handleCreatePeriod}
+                  onUpdatePeriodStatus={handleUpdatePeriodStatus}
+                  onDeletePeriod={handleDeletePeriod}
                 />
               )}
 
@@ -552,6 +656,39 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {holidayToast && (
+        <div className={`holiday-toast no-print ${holidayToast.status === 'done' ? 'done' : ''}`}>
+          <div style={{ marginTop: 2 }}>
+            {holidayToast.status === 'applying' ? (
+              <Sparkles size={20} color="#fbbf24" className="holiday-toast-spin" />
+            ) : (
+              <CheckCircle2 size={20} color="#4ade80" className="holiday-toast-pop" />
+            )}
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 800, fontSize: 13.5, color: '#fff' }}>
+              {holidayToast.title}
+            </div>
+            <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 2, lineHeight: 1.4 }}>
+              {holidayToast.detail}
+            </div>
+          </div>
+          <button
+            onClick={() => setHolidayToast(null)}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: '#94a3b8',
+              cursor: 'pointer',
+              padding: 2,
+            }}
+            aria-label="Close notification"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

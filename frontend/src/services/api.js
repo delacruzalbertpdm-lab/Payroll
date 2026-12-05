@@ -56,22 +56,42 @@ async function tryFetch(path, options = {}) {
   }
 }
 
-export async function fetchBootstrapAndPayroll() {
+function enrichPeriodsWithStats(periods, records) {
+  return (periods || []).map((p) => {
+    const recs = (records || []).filter((r) => Number(r.period_id) === Number(p.id));
+    const totalGross = recs.reduce((a, r) => a + (parseFloat(r.gross_pay) || 0), 0);
+    const totalNet = recs.reduce((a, r) => a + (parseFloat(r.net_pay) || 0), 0);
+    const signedCount = recs.filter((r) => Boolean(r.is_signed)).length;
+    const activeCount = recs.filter((r) => (parseFloat(r.days_worked) || 0) > 0).length;
+    return {
+      ...p,
+      record_count: p.record_count ?? recs.length,
+      active_count: p.active_count ?? activeCount,
+      signed_count: p.signed_count ?? signedCount,
+      total_gross: p.total_gross ?? Math.round(totalGross * 100) / 100,
+      total_net: p.total_net ?? Math.round(totalNet * 100) / 100,
+    };
+  });
+}
+
+export async function fetchBootstrapAndPayroll(periodId = null) {
   const remoteBoot = await tryFetch('/bootstrap/');
   if (remoteBoot && remoteBoot.active_period_id) {
-    const remotePayroll = await tryFetch(`/payroll/${remoteBoot.active_period_id}/`);
+    const targetPeriodId = periodId || remoteBoot.active_period_id;
+    const remotePayroll = await tryFetch(`/payroll/${targetPeriodId}/`);
     if (remotePayroll) {
       const store = {
         sites: remoteBoot.sites,
         benefit_config: remoteBoot.benefit_config,
         employees: remoteBoot.employees,
         periods: remoteBoot.periods,
+        holidays: remoteBoot.holidays || INITIAL_HOLIDAYS,
         records: remotePayroll.records,
       };
       saveLocalStore(store);
       return {
         ...store,
-        active_period_id: remoteBoot.active_period_id,
+        active_period_id: targetPeriodId,
         summary: remotePayroll.summary,
         backendConnected: true,
       };
@@ -79,10 +99,12 @@ export async function fetchBootstrapAndPayroll() {
   }
 
   const local = loadLocalStore();
-  const activePeriodId = local.periods[0]?.id || 1;
+  const targetExists = periodId && local.periods.some((p) => Number(p.id) === Number(periodId));
+  const activePeriodId = targetExists ? Number(periodId) : local.periods[0]?.id || 1;
   const periodRecords = local.records.filter((r) => Number(r.period_id) === Number(activePeriodId));
   return {
     ...local,
+    periods: enrichPeriodsWithStats(local.periods, local.records),
     active_period_id: activePeriodId,
     records: periodRecords,
     summary: computeFinanceSummary(local.sites, periodRecords),
@@ -463,7 +485,9 @@ export async function upsertHolidayApi(payload) {
   });
 
   const store = loadLocalStore();
-  if (!Array.isArray(store.holidays)) store.holidays = [];
+  if (!Array.isArray(store.holidays) || store.holidays.length === 0) {
+    store.holidays = [...INITIAL_HOLIDAYS];
+  }
 
   const holidayObj = remote?.holiday || {
     id: Date.now(),
@@ -487,7 +511,10 @@ export async function upsertHolidayApi(payload) {
 export async function deleteHolidayApi(holidayId) {
   await tryFetch(`/holidays/${holidayId}/`, { method: 'DELETE' });
   const store = loadLocalStore();
-  store.holidays = (store.holidays || []).filter((h) => Number(h.id) !== Number(holidayId));
+  if (!Array.isArray(store.holidays) || store.holidays.length === 0) {
+    store.holidays = [...INITIAL_HOLIDAYS];
+  }
+  store.holidays = store.holidays.filter((h) => Number(h.id) !== Number(holidayId));
   saveLocalStore(store);
   return store.holidays;
 }
@@ -940,5 +967,126 @@ export async function deleteUserAccountApi(userId) {
   const store = getLocalAuthStore();
   store.users = store.users.filter((u, idx) => Number(u.id || idx + 1) !== Number(userId));
   saveLocalAuthStore(store);
+  return { deleted: true };
+}
+
+export async function createPeriodApi(payload) {
+  const remote = await tryFetch('/periods/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (remote && remote.period) return remote;
+
+  const store = loadLocalStore();
+  const nextId = Math.max(0, ...(store.periods || []).map((p) => Number(p.id) || 0)) + 1;
+  const newPeriod = {
+    id: nextId,
+    period_covered: String(payload.period_covered || 'NEW PAYROLL BATCH').trim().toUpperCase(),
+    start_date: payload.start_date || '',
+    end_date: payload.end_date || '',
+    status: 'OPEN',
+    finance_note:
+      payload.finance_note ||
+      'NOTE: HINDI NI-DISBURSE, PAPALITAN NI BOSS SAKIN NG CHEQUE ENCASHMENT EVERY LAST WEEK OF THE MONTH',
+    prepared_by: payload.prepared_by || 'Payroll Admin',
+    created_at: new Date().toISOString(),
+  };
+
+  if (payload.auto_populate_employees !== false) {
+    const cfg = store.benefit_config || DEFAULT_BENEFIT_CONFIG;
+    let regCount = 0;
+    let specCount = 0;
+    let paidCount = 0;
+    if (payload.auto_apply_holidays !== false && newPeriod.start_date && newPeriod.end_date) {
+      const activeHolidays = getHolidaysInPeriod(
+        store.holidays || INITIAL_HOLIDAYS,
+        newPeriod.start_date,
+        newPeriod.end_date
+      ).filter((h) => h.auto_apply !== false);
+      regCount = activeHolidays.filter((h) => h.holiday_type === 'REGULAR').length;
+      specCount = activeHolidays.filter((h) => h.holiday_type === 'SPECIAL').length;
+      paidCount = activeHolidays.filter((h) => h.holiday_type === 'PAID_HOLIDAY').length;
+    }
+
+    let nextRecId = Math.max(0, ...(store.records || []).map((r) => Number(r.id) || 0)) + 1;
+    const activeEmps = (store.employees || []).filter((e) => e.is_active !== false && e.site_id);
+    activeEmps.forEach((emp) => {
+      const site = (store.sites || []).find((s) => Number(s.id) === Number(emp.site_id));
+      const base = computeRecordFormulas(
+        {
+          id: nextRecId++,
+          period_id: newPeriod.id,
+          period_covered: newPeriod.period_covered,
+          site_id: emp.site_id,
+          site_name: site ? `${site.code} ${site.name}` : '',
+          employee_id: emp.id,
+          employee_name: emp.full_name,
+          employee_role: emp.role || 'Worker',
+          payment_method: emp.payment_method || 'GCASH',
+          daily_rate: emp.daily_rate || 620,
+          days_worked: 5,
+          ot_hours: 0,
+          reg_holiday_days: regCount,
+          spec_holiday_days: specCount,
+          paid_holiday_days: paidCount,
+          gcash_charge:
+            emp.payment_method === 'GCASH' && emp.has_gcash_charge !== false
+              ? cfg.gcash_charge_default
+              : 0,
+          total_office_vale: emp.total_office_vale || 0,
+          office_vale_deduction: emp.default_office_vale_deduction || 0,
+          sss_contribution: emp.has_sss ? cfg.sss_contribution_default : 0,
+          phic_contribution: emp.has_phic !== false ? cfg.phic_contribution_default : 0,
+          hdmf_contribution: emp.has_hdmf ? cfg.hdmf_contribution_default : 0,
+          sss_salary_loan: emp.sss_salary_loan || 0,
+          sss_calamity_loan: emp.sss_calamity_loan || 0,
+          sss_emergency_loan: emp.sss_emergency_loan || 0,
+          sss_restructured: emp.sss_restructured || 0,
+          sss_condonation: emp.sss_condonation || 0,
+          hdmf_mpl: emp.hdmf_mpl || 0,
+          hdmf_cl: emp.hdmf_cl || 0,
+          abuloy: cfg.abuloy_default || 0,
+          is_signed: false,
+          remarks: '',
+        },
+        cfg
+      );
+      store.records.push(base);
+    });
+  }
+
+  store.periods = [newPeriod, ...(store.periods || [])];
+  saveLocalStore(store);
+  return { period: newPeriod };
+}
+
+export async function updatePeriodApi(periodId, payload) {
+  const remote = await tryFetch(`/periods/${periodId}/`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  if (remote && remote.period) return remote;
+
+  const store = loadLocalStore();
+  let updated = null;
+  store.periods = (store.periods || []).map((p) => {
+    if (Number(p.id) !== Number(periodId)) return p;
+    updated = { ...p, ...payload };
+    return updated;
+  });
+  saveLocalStore(store);
+  return { period: updated };
+}
+
+export async function deletePeriodApi(periodId) {
+  const remote = await tryFetch(`/periods/${periodId}/`, {
+    method: 'DELETE',
+  });
+  if (remote && remote.deleted) return remote;
+
+  const store = loadLocalStore();
+  store.periods = (store.periods || []).filter((p) => Number(p.id) !== Number(periodId));
+  store.records = (store.records || []).filter((r) => Number(r.period_id) !== Number(periodId));
+  saveLocalStore(store);
   return { deleted: true };
 }

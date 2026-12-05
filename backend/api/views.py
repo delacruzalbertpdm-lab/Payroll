@@ -97,6 +97,11 @@ def serialize_employee(e):
 
 
 def serialize_period(p):
+    recs = list(p.records.all())
+    total_gross = sum(to_float(r.gross_pay) for r in recs)
+    total_net = sum(to_float(r.net_pay) for r in recs)
+    signed_count = sum(1 for r in recs if r.is_signed)
+    active_count = sum(1 for r in recs if to_float(r.days_worked) > 0)
     return {
         'id': p.id,
         'period_covered': p.period_covered,
@@ -105,7 +110,12 @@ def serialize_period(p):
         'status': p.status,
         'finance_note': p.finance_note,
         'prepared_by': p.prepared_by,
-        'record_count': p.records.count(),
+        'record_count': len(recs),
+        'active_count': active_count,
+        'signed_count': signed_count,
+        'total_gross': round(total_gross, 2),
+        'total_net': round(total_net, 2),
+        'created_at': p.created_at.isoformat() if getattr(p, 'created_at', None) else '',
     }
 
 
@@ -461,6 +471,7 @@ def benefits_view(request):
 
 
 @csrf_exempt
+@csrf_exempt
 def periods_view(request, period_id=None):
     if request.method == 'GET':
         return JsonResponse({'periods': [serialize_period(p) for p in PayrollPeriod.objects.all()]})
@@ -489,6 +500,18 @@ def periods_view(request, period_id=None):
         # Auto-generate template rows for all active employees assigned to sites
         if data.get('auto_populate_employees', True):
             cfg = BenefitConfig.get_solo()
+            reg_count = 0
+            spec_count = 0
+            paid_count = 0
+            if data.get('auto_apply_holidays', True) and start_d and end_d:
+                active_holidays = [
+                    h for h in Holiday.objects.filter(auto_apply=True)
+                    if start_d <= h.date <= end_d
+                ]
+                reg_count = sum(1 for h in active_holidays if h.holiday_type == 'REGULAR')
+                spec_count = sum(1 for h in active_holidays if h.holiday_type == 'SPECIAL')
+                paid_count = sum(1 for h in active_holidays if h.holiday_type == 'PAID_HOLIDAY')
+
             for emp in Employee.objects.filter(is_active=True, site__isnull=False):
                 PayrollRecord.objects.create(
                     period=period,
@@ -498,6 +521,9 @@ def periods_view(request, period_id=None):
                     daily_rate=emp.daily_rate,
                     days_worked=Decimal('5.00'),
                     ot_hours=Decimal('0.00'),
+                    reg_holiday_days=Decimal(str(reg_count)),
+                    spec_holiday_days=Decimal(str(spec_count)),
+                    paid_holiday_days=Decimal(str(paid_count)),
                     gcash_charge=cfg.gcash_charge_default if (emp.payment_method == 'GCASH' and emp.has_gcash_charge) else Decimal('0.00'),
                     total_office_vale=emp.total_office_vale,
                     office_vale_deduction=emp.default_office_vale_deduction,
@@ -514,13 +540,54 @@ def periods_view(request, period_id=None):
                     abuloy=cfg.abuloy_default,
                 )
 
-                create_audit_log(
+        create_audit_log(
             request,
             'Added Payroll Period',
-            f'Created payroll period: {period.period_covered}'
+            f'Created payroll cutoff batch: {period.period_covered}'
         )
 
         return JsonResponse({'period': serialize_period(period)}, status=201)
+
+    if period_id is not None and request.method in ('PUT', 'PATCH'):
+        period = PayrollPeriod.objects.get(pk=period_id)
+        data = json.loads(request.body)
+        if 'period_covered' in data and data['period_covered']:
+            period.period_covered = data['period_covered'].strip().upper()
+        if 'start_date' in data:
+            period.start_date = (
+                datetime.strptime(data['start_date'], '%Y-%m-%d').date()
+                if data['start_date'] else None
+            )
+        if 'end_date' in data:
+            period.end_date = (
+                datetime.strptime(data['end_date'], '%Y-%m-%d').date()
+                if data['end_date'] else None
+            )
+        if 'status' in data and data['status'] in ('OPEN', 'APPROVED', 'RELEASED'):
+            period.status = data['status']
+        if 'finance_note' in data:
+            period.finance_note = data['finance_note']
+        if 'prepared_by' in data:
+            period.prepared_by = data['prepared_by']
+        period.save()
+
+        create_audit_log(
+            request,
+            'Updated Payroll Period',
+            f'Updated cutoff batch {period.period_covered} (Status: {period.status})'
+        )
+        return JsonResponse({'period': serialize_period(period)})
+
+    if period_id is not None and request.method == 'DELETE':
+        period = PayrollPeriod.objects.get(pk=period_id)
+        label = period.period_covered
+        period.delete()
+        create_audit_log(
+            request,
+            'Deleted Payroll Period',
+            f'Deleted payroll cutoff batch: {label}'
+        )
+        return JsonResponse({'deleted': True})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -965,6 +1032,7 @@ def signup_view(request):
 
 
 @csrf_protect
+@csrf_exempt
 def login_view(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'POST required'}, status=405)
@@ -975,13 +1043,19 @@ def login_view(request):
         username = data.get('username', '').strip()
         password = data.get('password', '')
 
+        matched = User.objects.filter(username__iexact=username).first()
         user = authenticate(
             request,
-            username=username,
+            username=matched.username if matched else username,
             password=password
         )
 
         if user is None:
+            if matched and not matched.is_active and matched.check_password(password):
+                return JsonResponse(
+                    {'error': 'This account has been deactivated by the Administrator.'},
+                    status=403
+                )
             return JsonResponse(
                 {'error': 'Invalid username or password.'},
                 status=401
@@ -989,7 +1063,7 @@ def login_view(request):
 
         profile, _ = UserProfile.objects.get_or_create(
             user=user,
-            defaults={'role': 'HR_STAFF'}
+            defaults={'role': 'ADMIN' if user.is_superuser else 'HR_STAFF'}
         )
 
         login(request, user)
@@ -1015,7 +1089,7 @@ def auth_status_view(request):
     if request.user.is_authenticated:
         profile, _ = UserProfile.objects.get_or_create(
             user=request.user,
-            defaults={'role': 'HR_STAFF'}
+            defaults={'role': 'ADMIN' if request.user.is_superuser else 'HR_STAFF'}
         )
 
         return JsonResponse({
