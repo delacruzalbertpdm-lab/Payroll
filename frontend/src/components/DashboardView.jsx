@@ -112,27 +112,27 @@ export default function DashboardView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Compact Single-Row Hero Strip */}
+      {/* Clean Remunix-Style Welcome & Quick Actions Strip */}
       <div
         style={{
-          background:
-            'radial-gradient(circle at top right, rgba(37,99,235,0.28), transparent 45%), linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-          color: '#f8fafc',
-          borderRadius: 12,
-          padding: '14px 18px',
+          background: '#ffffff',
+          border: '1px solid #eef0f4',
+          borderRadius: 20,
+          padding: '16px 22px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: 12,
+          boxShadow: '0 4px 18px rgba(15, 23, 42, 0.03)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div>
-            <div style={{ fontSize: 10.5, fontWeight: 700, color: '#facc15', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <CheckCircle2 size={12} /> {userRole === 'ADMIN' ? 'ADMIN' : 'HR STAFF'} • {activePeriod?.period_covered}
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: '#8b5cf6', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <CheckCircle2 size={13} /> {userRole === 'ADMIN' ? 'Administrator' : 'HR Staff'} • {activePeriod?.period_covered}
             </div>
-            <h1 style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em', marginTop: 2 }}>
+            <h1 style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.02em', color: '#111827', marginTop: 2 }}>
               Payroll Command Center
             </h1>
           </div>
@@ -150,12 +150,11 @@ export default function DashboardView({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 5,
-                  padding: '4px 9px',
-                  borderRadius: 7,
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  padding: '5px 11px',
+                  borderRadius: 999,
+                  background: '#f3effd',
+                  color: '#6d28d9',
                   fontSize: 11.5,
-                  color: '#e2e8f0',
                   fontWeight: 600,
                 }}
               >
@@ -167,18 +166,10 @@ export default function DashboardView({
         </div>
 
         <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            className="btn btn-sm"
-            style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}
-            onClick={() => onNavigateTab('payroll')}
-          >
+          <button className="btn btn-outline btn-sm" onClick={() => onNavigateTab('payroll')}>
             Payroll Sheets <ArrowRight size={13} />
           </button>
-          <button
-            className="btn btn-sm"
-            style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}
-            onClick={() => onNavigateTab('payslips')}
-          >
+          <button className="btn btn-outline btn-sm" onClick={() => onNavigateTab('payslips')}>
             <FileText size={13} /> Payslips
           </button>
           {userRole === 'ADMIN' ? (
@@ -193,74 +184,81 @@ export default function DashboardView({
         </div>
       </div>
 
-      {/* Compact 4 KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+      {/* Remunix-Style Pastel KPI Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
         {[
           {
-            title: 'TOTAL GROSS PAYROLL',
+            title: 'Total Gross Payroll',
             value: `₱${fmt(grandGross)}`,
             sub: `Net: ₱${fmt(grandNet)}`,
-            accent: '#2563eb',
-            iconBg: '#eff6ff',
-            icon: <TrendingUp size={16} color="#2563eb" />,
+            cardBg: '#f3effd',
+            iconBg: '#8b5cf6',
+            icon: <TrendingUp size={18} color="#ffffff" />,
           },
           {
-            title: 'GCASH PORTAL TRANSFER',
+            title: 'GCash Portal Transfer',
             value: `₱${fmt(gcashTotals.deducted_to_gcash)}`,
             sub: `${gcashTotals.employee_count || 0} active GCash workers`,
-            accent: '#1d4ed8',
-            iconBg: '#dbeafe',
-            icon: <Wallet size={16} color="#1d4ed8" />,
+            cardBg: '#eff6ff',
+            iconBg: '#3b82f6',
+            icon: <Wallet size={18} color="#ffffff" />,
           },
           {
-            title: 'CASH PAYOUT (NET)',
+            title: 'Cash Payout (Net)',
             value: `₱${fmt(cashTotals.net_pay)}`,
             sub: `${cashTotals.employee_count || 0} Cash workers`,
-            accent: '#059669',
-            iconBg: '#ecfdf5',
-            icon: <Banknote size={16} color="#059669" />,
+            cardBg: '#eafaf1',
+            iconBg: '#10b981',
+            icon: <Banknote size={18} color="#ffffff" />,
           },
           {
-            title: 'OFFICE VALE (ENCASHMENT)',
+            title: 'Office Vale (Encashment)',
             value: `₱${fmt(gcashTotals.office_vale_deduction)}`,
             sub: `Total Ded: ₱${fmt(grandDeductions)}`,
-            accent: '#d97706',
-            iconBg: '#fffbeb',
-            icon: <AlertCircle size={16} color="#d97706" />,
+            cardBg: '#fef0f2',
+            iconBg: '#e11d48',
+            icon: <AlertCircle size={18} color="#ffffff" />,
           },
         ].map((kpi) => (
           <div
             key={kpi.title}
             className="kpi-card"
             style={{
-              borderRadius: 11,
-              padding: '12px 14px',
-              borderTop: `3px solid ${kpi.accent}`,
-              gap: 3,
+              background: kpi.cardBg,
+              border: 'none',
+              borderRadius: 20,
+              padding: '18px 20px',
+              gap: 10,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 10, fontWeight: 700, color: '#64748b', letterSpacing: '0.04em' }}>
-                {kpi.title}
-              </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <div
                 style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: 8,
+                  width: 42,
+                  height: 42,
+                  borderRadius: '50%',
                   background: kpi.iconBg,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  flexShrink: 0,
+                  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.12)',
                 }}
               >
                 {kpi.icon}
               </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#4b5563' }}>
+                  {kpi.title}
+                </div>
+                <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: '#111827', lineHeight: 1.2 }}>
+                  {kpi.value}
+                </div>
+              </div>
             </div>
-            <div className="mono" style={{ fontSize: 19, fontWeight: 800, color: '#0f172a' }}>
-              {kpi.value}
+            <div style={{ fontSize: 11.5, color: '#6b7280', fontWeight: 500 }}>
+              {kpi.sub}
             </div>
-            <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>{kpi.sub}</div>
           </div>
         ))}
       </div>

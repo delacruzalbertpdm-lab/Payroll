@@ -9,6 +9,7 @@ import {
   XCircle,
   X,
   RefreshCw,
+  KeyRound,
 } from 'lucide-react';
 import {
   fetchUsersApi,
@@ -34,6 +35,9 @@ export default function StaffAccountsModule() {
     role: 'HR_STAFF',
   });
   const [formError, setFormError] = useState('');
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPw, setResetPw] = useState({ password: '', confirm_password: '' });
+  const [resetError, setResetError] = useState('');
 
   const loadUsers = async () => {
     try {
@@ -101,6 +105,27 @@ export default function StaffAccountsModule() {
       await loadUsers();
     } catch (err) {
       setError(err.message || 'Failed to delete account.');
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    setResetError('');
+    if (!resetPw.password || resetPw.password.length < 8) {
+      setResetError('Password must be at least 8 characters.');
+      return;
+    }
+    if (resetPw.password !== resetPw.confirm_password) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+    try {
+      await updateUserAccountApi(resetTarget.id, { password: resetPw.password });
+      setResetTarget(null);
+      setResetPw({ password: '', confirm_password: '' });
+      await loadUsers();
+    } catch (err) {
+      setResetError(err.message || 'Failed to reset password.');
     }
   };
 
@@ -276,6 +301,17 @@ export default function StaffAccountsModule() {
                           {u.is_active ? 'Deactivate' : 'Activate'}
                         </button>
                         <button
+                          className="btn btn-outline btn-sm"
+                          title="Reset Password"
+                          onClick={() => {
+                            setResetTarget(u);
+                            setResetPw({ password: '', confirm_password: '' });
+                            setResetError('');
+                          }}
+                        >
+                          <KeyRound size={13} />
+                        </button>
+                        <button
                           className="btn btn-danger-ghost btn-sm"
                           onClick={() => handleDelete(u)}
                         >
@@ -299,6 +335,74 @@ export default function StaffAccountsModule() {
           itemLabel="accounts"
         />
       </div>
+
+      {/* Modal: Reset Password */}
+      {resetTarget && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ maxWidth: 420 }}>
+            <div className="modal-header">
+              <div style={{ fontWeight: 800, fontSize: 16 }}>
+                Reset Password — {resetTarget.username}
+              </div>
+              <button className="btn btn-outline btn-sm" onClick={() => setResetTarget(null)}>
+                <X size={15} />
+              </button>
+            </div>
+            <form onSubmit={handleResetPassword}>
+              <div className="modal-body">
+                {resetError && (
+                  <div
+                    style={{
+                      background: '#fff1f2',
+                      border: '1px solid #fecdd3',
+                      color: '#be123c',
+                      padding: '8px 12px',
+                      borderRadius: 6,
+                      marginBottom: 12,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {resetError}
+                  </div>
+                )}
+                <div className="form-grid">
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label className="form-label">New Password * (min 8 chars)</label>
+                    <input
+                      type="password"
+                      className="input"
+                      required
+                      placeholder="Enter new password"
+                      value={resetPw.password}
+                      onChange={(e) => setResetPw({ ...resetPw, password: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label className="form-label">Confirm New Password *</label>
+                    <input
+                      type="password"
+                      className="input"
+                      required
+                      placeholder="Confirm new password"
+                      value={resetPw.confirm_password}
+                      onChange={(e) => setResetPw({ ...resetPw, confirm_password: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setResetTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Save New Password
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Create HR Staff Account */}
       {showModal && (

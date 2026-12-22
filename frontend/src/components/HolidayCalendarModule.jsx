@@ -65,9 +65,9 @@ export default function HolidayCalendarModule({
   onDeleteHoliday,
   onApplyPeriodHolidays,
 }) {
-  // Default to October/November 2026 (active period: Oct 30 - Nov 5, 2026)
-  const [viewYear, setViewYear] = useState(2026);
-  const [viewMonth, setViewMonth] = useState(9); // 0-indexed: 9 = October, 10 = November
+  const now = new Date();
+  const [viewYear, setViewYear] = useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedDate, setSelectedDate] = useState(null);
   const [form, setForm] = useState({
     date: '',

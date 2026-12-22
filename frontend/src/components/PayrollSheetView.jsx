@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import PaginationBar from './PaginationBar';
+import { getHolidaysInPeriod } from '../data/initialPayrollData';
 import {
   Plus,
   Printer,
@@ -58,6 +59,14 @@ export default function PayrollSheetView({
     () => sites.find((s) => Number(s.id) === Number(selectedSiteId)) || sites[0],
     [sites, selectedSiteId]
   );
+
+  const periodHolidays = useMemo(() => {
+    if (!activePeriod?.start_date || !activePeriod?.end_date) return [];
+    return getHolidaysInPeriod(holidays || [], activePeriod.start_date, activePeriod.end_date);
+  }, [holidays, activePeriod]);
+
+  const hasRegHolidayInPeriod = periodHolidays.some((h) => h.holiday_type === 'REGULAR');
+  const hasSpecHolidayInPeriod = periodHolidays.some((h) => h.holiday_type === 'SPECIAL');
 
   const siteRecords = useMemo(() => {
     return records.filter((r) => {
@@ -768,15 +777,26 @@ export default function PayrollSheetView({
                       </>
                     )}
 
-                    {/* Regular Holiday Hours (Always visible, Double Pay) */}
-                    <td style={{ textAlign: 'right', background: '#f5f3ff' }}>
+                    {/* Regular Holiday Hours (Always visible, Double Pay; locked if no Regular Holiday in Calendar) */}
+                    <td style={{ textAlign: 'right', background: hasRegHolidayInPeriod ? '#f5f3ff' : '#f8fafc' }}>
                       <input
                         type="number"
                         step="0.5"
                         min="0"
+                        disabled={!hasRegHolidayInPeriod}
                         className="cell-input"
-                        style={{ width: 56, fontWeight: 700, color: '#6d28d9' }}
-                        title="Regular Holiday Hours Worked (8 hrs = 1 day, Double Pay)"
+                        style={{
+                          width: 56,
+                          fontWeight: 700,
+                          color: hasRegHolidayInPeriod ? '#6d28d9' : '#94a3b8',
+                          background: hasRegHolidayInPeriod ? undefined : '#f1f5f9',
+                          cursor: hasRegHolidayInPeriod ? 'text' : 'not-allowed',
+                        }}
+                        title={
+                          hasRegHolidayInPeriod
+                            ? 'Regular Holiday Hours Worked (8 hrs = 1 day, Double Pay)'
+                            : 'Locked: Walang Regular Holiday na naka-set sa Calendar para sa cutoff na ito'
+                        }
                         value={round2((parseFloat(r.reg_holiday_days) || 0) * 8)}
                         onChange={(e) => {
                           const hrs = parseFloat(e.target.value) || 0;
@@ -791,12 +811,23 @@ export default function PayrollSheetView({
                     </td>
                     {showFullColumns && (
                       <>
-                        <td style={{ textAlign: 'right' }}>
+                        <td style={{ textAlign: 'right', background: hasRegHolidayInPeriod ? undefined : '#f8fafc' }}>
                           <input
                             type="number"
                             step="0.5"
+                            disabled={!hasRegHolidayInPeriod}
                             className="cell-input"
-                            style={{ width: 54 }}
+                            style={{
+                              width: 54,
+                              color: hasRegHolidayInPeriod ? undefined : '#94a3b8',
+                              background: hasRegHolidayInPeriod ? undefined : '#f1f5f9',
+                              cursor: hasRegHolidayInPeriod ? 'text' : 'not-allowed',
+                            }}
+                            title={
+                              hasRegHolidayInPeriod
+                                ? 'Regular Holiday OT Hours'
+                                : 'Locked: Walang Regular Holiday na naka-set sa Calendar para sa cutoff na ito'
+                            }
                             value={r.reg_holiday_ot_hours}
                             onChange={(e) =>
                               onUpdateRecord(r.id, {
@@ -811,15 +842,26 @@ export default function PayrollSheetView({
                       </>
                     )}
 
-                    {/* Special Non-Working Holiday Hours (Always visible, +30%) */}
-                    <td style={{ textAlign: 'right', background: '#f5f3ff' }}>
+                    {/* Special Non-Working Holiday Hours (Always visible, +30%; locked if no Special Holiday in Calendar) */}
+                    <td style={{ textAlign: 'right', background: hasSpecHolidayInPeriod ? '#f5f3ff' : '#f8fafc' }}>
                       <input
                         type="number"
                         step="0.5"
                         min="0"
+                        disabled={!hasSpecHolidayInPeriod}
                         className="cell-input"
-                        style={{ width: 56, fontWeight: 700, color: '#6d28d9' }}
-                        title="Special Non-Working Holiday Hours Worked (8 hrs = 1 day, +30%)"
+                        style={{
+                          width: 56,
+                          fontWeight: 700,
+                          color: hasSpecHolidayInPeriod ? '#6d28d9' : '#94a3b8',
+                          background: hasSpecHolidayInPeriod ? undefined : '#f1f5f9',
+                          cursor: hasSpecHolidayInPeriod ? 'text' : 'not-allowed',
+                        }}
+                        title={
+                          hasSpecHolidayInPeriod
+                            ? 'Special Non-Working Holiday Hours Worked (8 hrs = 1 day, +30%)'
+                            : 'Locked: Walang Special Non-Working Holiday na naka-set sa Calendar para sa cutoff na ito'
+                        }
                         value={round2((parseFloat(r.spec_holiday_days) || 0) * 8)}
                         onChange={(e) => {
                           const hrs = parseFloat(e.target.value) || 0;
@@ -834,12 +876,23 @@ export default function PayrollSheetView({
                     </td>
                     {showFullColumns && (
                       <>
-                        <td style={{ textAlign: 'right' }}>
+                        <td style={{ textAlign: 'right', background: hasSpecHolidayInPeriod ? undefined : '#f8fafc' }}>
                           <input
                             type="number"
                             step="0.5"
+                            disabled={!hasSpecHolidayInPeriod}
                             className="cell-input"
-                            style={{ width: 54 }}
+                            style={{
+                              width: 54,
+                              color: hasSpecHolidayInPeriod ? undefined : '#94a3b8',
+                              background: hasSpecHolidayInPeriod ? undefined : '#f1f5f9',
+                              cursor: hasSpecHolidayInPeriod ? 'text' : 'not-allowed',
+                            }}
+                            title={
+                              hasSpecHolidayInPeriod
+                                ? 'Special Non-Working Holiday OT Hours'
+                                : 'Locked: Walang Special Non-Working Holiday na naka-set sa Calendar para sa cutoff na ito'
+                            }
                             value={r.spec_holiday_ot_hours}
                             onChange={(e) =>
                               onUpdateRecord(r.id, {
@@ -1701,13 +1754,20 @@ export default function PayrollSheetView({
                   ['spec_holiday_ot_hours', 'Spec Holiday OT (Hrs)'],
                   ['sss_rate', 'SSS Rate Allowance (₱)'],
                   ['gcash_charge', 'GCash Charge (₱)'],
-                ].map(([key, label]) => (
+                ].map(([key, label]) => {
+                  const isLockedHoliday =
+                    ((key === 'reg_holiday_days' || key === 'reg_holiday_ot_hours') && !hasRegHolidayInPeriod) ||
+                    ((key === 'spec_holiday_days' || key === 'spec_holiday_ot_hours') && !hasSpecHolidayInPeriod);
+                  return (
                   <div className="form-group" key={key}>
                     <label className="form-label">{label}</label>
                     <input
                       type="number"
                       step="0.5"
+                      disabled={isLockedHoliday}
                       className="input"
+                      style={isLockedHoliday ? { background: '#f1f5f9', color: '#94a3b8', cursor: 'not-allowed' } : undefined}
+                      title={isLockedHoliday ? 'Locked: Walang matching holiday sa Calendar para sa cutoff na ito' : undefined}
                       value={editingRecord[key]}
                       onChange={(e) => {
                         const val = parseFloat(e.target.value) || 0;
@@ -1716,7 +1776,8 @@ export default function PayrollSheetView({
                       }}
                     />
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div style={{ fontWeight: 700, marginBottom: 10, color: '#be123c' }}>

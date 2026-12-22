@@ -1,10 +1,11 @@
 
 import React, { useState } from 'react';
-import { LockKeyhole, User, LogIn } from 'lucide-react';
+import { LockKeyhole, User, Eye, EyeOff } from 'lucide-react';
 
-export default function Login({ onLogin }) {
+export default function Login({ onLogin, notice = '' }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -24,47 +25,74 @@ export default function Login({ onLogin }) {
 
   return (
     <div className="auth-container">
+      <div className="auth-topbar" />
       <form className="auth-card" onSubmit={handleSubmit}>
-        <div className="auth-icon">
-          <LockKeyhole size={32} />
-        </div>
-
         <h1>BUILDCORE PAYROLL</h1>
-        <p>Please sign in to continue</p>
+        <p>Login to your account</p>
 
         {error && <div className="auth-error">{error}</div>}
+        {!error && notice && (
+          <div
+            style={{
+              padding: '10px 12px',
+              marginBottom: 14,
+              color: '#92400e',
+              background: '#fef3c7',
+              border: '1px solid #fde68a',
+              borderRadius: 6,
+              fontSize: 12.5,
+              fontWeight: 500,
+              textAlign: 'center',
+            }}
+          >
+            {notice}
+          </div>
+        )}
 
-        <label>Username</label>
-        <div className="auth-input">
-          <User size={18} />
-          <input
-            type="text"
-            placeholder="Enter username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
+        <div className="auth-field">
+          <div className="auth-field-icon">
+            <User size={16} />
+          </div>
+          <div className="auth-input-underline">
+            <input
+              type="text"
+              placeholder="Please enter username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
+          </div>
         </div>
 
-        <label>Password</label>
-        <div className="auth-input">
-          <LockKeyhole size={18} />
-          <input
-            type="password"
-            placeholder="Enter password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+        <div className="auth-field">
+          <div className="auth-field-icon">
+            <LockKeyhole size={16} />
+          </div>
+          <div className="auth-input-underline">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              className="auth-eye-btn"
+              onClick={() => setShowPassword((s) => !s)}
+              title={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
         </div>
 
         <button className="auth-submit" disabled={loading}>
-          <LogIn size={18} />
-          {loading ? 'Signing in...' : 'LOGIN'}
+          {loading ? 'SIGNING IN...' : 'SUBMIT'}
         </button>
 
-        <p className="auth-footer" style={{ color: '#64748b', fontSize: 12 }}>
-          Accounts are created and managed by your System Administrator.
+        <p className="auth-footer">
+          Accounts are managed by your System Administrator.
         </p>
       </form>
     </div>

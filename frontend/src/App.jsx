@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   LayoutDashboard,
   Table2,
@@ -16,6 +16,11 @@ import {
   CheckCircle2,
   Sparkles,
   X,
+  Gift,
+  ChevronDown,
+  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 
 import {
@@ -57,27 +62,69 @@ import HolidayCalendarModule from './components/HolidayCalendarModule';
 import AuditLogModule from './components/AuditLogModule';
 import StaffAccountsModule from './components/StaffAccountsModule';
 import PayrollBatchesModule from './components/PayrollBatchesModule';
+import ThirteenthMonthModule from './components/ThirteenthMonthModule';
 import DashboardView from './components/DashboardView';
 import Login from './components/Login';
 import './auth.css';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(
+    () => localStorage.getItem('buildcore_active_tab') || 'dashboard'
+  );
   const [sites, setSites] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [periods, setPeriods] = useState([]);
-  const [selectedPeriodId, setSelectedPeriodId] = useState(null);
+  const [selectedPeriodId, setSelectedPeriodId] = useState(() => {
+    const saved = localStorage.getItem('buildcore_selected_period_id');
+    return saved ? Number(saved) : null;
+  });
   const [records, setRecords] = useState([]);
   const [holidays, setHolidays] = useState(INITIAL_HOLIDAYS);
   const [benefitConfig, setBenefitConfig] = useState(INITIAL_BENEFIT_CONFIG);
-  const [selectedSiteId, setSelectedSiteId] = useState(1);
+  const [selectedSiteId, setSelectedSiteId] = useState(
+    () => Number(localStorage.getItem('buildcore_selected_site_id')) || 1
+  );
   const [focusedPayslipRecordId, setFocusedPayslipRecordId] = useState(null);
   const [backendConnected, setBackendConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState('HR_STAFF');
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [logoutReason, setLogoutReason] = useState('');
+  const lastActivityRef = useRef(Date.now());
   const [holidayToast, setHolidayToast] = useState(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem('buildcore_sidebar_collapsed') === 'true'
+  );
+  const [openNavGroups, setOpenNavGroups] = useState({
+    operations: true,
+    admin: true,
+    hr: false,
+    sites: false,
+  });
+
+  useEffect(() => {
+    localStorage.setItem('buildcore_active_tab', activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (selectedSiteId) {
+      localStorage.setItem('buildcore_selected_site_id', String(selectedSiteId));
+    }
+  }, [selectedSiteId]);
+
+  useEffect(() => {
+    if (selectedPeriodId) {
+      localStorage.setItem('buildcore_selected_period_id', String(selectedPeriodId));
+    }
+  }, [selectedPeriodId]);
+
+  useEffect(() => {
+    localStorage.setItem('buildcore_sidebar_collapsed', String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
+
+  const toggleNavGroup = (key) =>
+    setOpenNavGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const loadData = async (periodId = selectedPeriodId) => {
     setLoading(true);
@@ -156,16 +203,66 @@ export default function App() {
   // Auth Handlers
   const handleLogin = async (username, password) => {
     const res = await loginApi(username, password);
+    setLogoutReason('');
     setUserRole(res.role || 'HR_STAFF');
     setIsAuthenticated(true);
     await loadData();
   };
 
-  const handleLogout = async () => {
+  const handleLogout = async (reason = '') => {
     await logoutApi();
     setIsAuthenticated(false);
     setUserRole('HR_STAFF');
+    setLogoutReason(typeof reason === 'string' ? reason : '');
   };
+
+  // Auto-logout after 5 minutes of inactivity
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    const INACTIVITY_LIMIT_MS = 5 * 60 * 1000;
+    let timerId = null;
+
+    const triggerAutoLogout = () => {
+      handleLogout('Automatically logged out after 5 minutes of inactivity.');
+    };
+
+    const scheduleTimer = () => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(triggerAutoLogout, INACTIVITY_LIMIT_MS);
+    };
+
+    const recordActivity = () => {
+      const now = Date.now();
+      if (now - lastActivityRef.current > 1000) {
+        lastActivityRef.current = now;
+        scheduleTimer();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - lastActivityRef.current >= INACTIVITY_LIMIT_MS) {
+          triggerAutoLogout();
+        } else {
+          scheduleTimer();
+        }
+      }
+    };
+
+    lastActivityRef.current = Date.now();
+    scheduleTimer();
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      events.forEach((evt) => window.removeEventListener(evt, recordActivity));
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isAuthenticated]);
 
   // Payroll / Site / Employee Handlers
   const handleCreateSite = async (payload) => {
@@ -302,181 +399,268 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <Login onLogin={handleLogin} />;
+    return <Login onLogin={handleLogin} notice={logoutReason} />;
   }
 
   return (
     <div className="app-shell">
       {/* Sidebar Navigation */}
-      <aside className="sidebar">
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="brand-box">
-          <div className="brand-icon">
-            <HardHat size={22} />
-          </div>
-          <div>
-            <div className="brand-title">BUILDCORE PAYROLL</div>
-            <div className="brand-sub">Construction Site Payroll ERP</div>
-          </div>
-        </div>
-
-        <div className="nav-section-label">Payroll Operations</div>
-        <div className="nav-list">
+          {!sidebarCollapsed && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+              <div className="brand-icon" style={{ flexShrink: 0 }}>
+                <HardHat size={20} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div className="brand-title" style={{ fontSize: 13.5, whiteSpace: 'nowrap' }}>
+                  BUILDCORE PAYROLL
+                </div>
+                <div className="brand-sub" style={{ whiteSpace: 'nowrap' }}>
+                  Construction Payroll ERP
+                </div>
+              </div>
+            </div>
+          )}
           <button
-            className={`nav-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setActiveTab('dashboard')}
+            type="button"
+            className="sidebar-toggle-btn"
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Minimize sidebar'}
+            onClick={() => setSidebarCollapsed((c) => !c)}
           >
-            <span className="nav-btn-left">
-              <Home size={17} />
-              <span>Dashboard</span>
-            </span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'batches' ? 'active' : ''}`}
-            onClick={() => setActiveTab('batches')}
-          >
-            <span className="nav-btn-left">
-              <CalendarRange size={17} />
-              <span>Cutoff Batches</span>
-            </span>
-            <span className="nav-badge">{periods.length}</span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'payroll' ? 'active' : ''}`}
-            onClick={() => setActiveTab('payroll')}
-          >
-            <span className="nav-btn-left">
-              <Table2 size={17} />
-              <span>Site Payroll Sheets</span>
-            </span>
-            <span className="nav-badge">{records.length}</span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'summary' ? 'active' : ''}`}
-            onClick={() => setActiveTab('summary')}
-          >
-            <span className="nav-btn-left">
-              <LayoutDashboard size={17} />
-              <span>Finance Summary (GCash/Cash)</span>
-            </span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'payslips' ? 'active' : ''}`}
-            onClick={() => {
-              setFocusedPayslipRecordId(null);
-              setActiveTab('payslips');
-            }}
-          >
-            <span className="nav-btn-left">
-              <FileText size={17} />
-              <span>Employee Payslips</span>
-            </span>
-            <span className="nav-badge">Print</span>
+            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
         </div>
 
+        {/* Payroll Operations */}
+        {!sidebarCollapsed && (
+          <button
+            type="button"
+            className="nav-section-btn"
+            onClick={() => toggleNavGroup('operations')}
+          >
+            <span>Payroll Operations</span>
+            {openNavGroups.operations ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+        )}
+        {(sidebarCollapsed || openNavGroups.operations) && (
+          <div className="nav-list">
+            <button
+              className={`nav-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
+              title="Dashboard"
+              onClick={() => setActiveTab('dashboard')}
+            >
+              <span className="nav-btn-left">
+                <Home size={17} />
+                {!sidebarCollapsed && <span>Dashboard</span>}
+              </span>
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'batches' ? 'active' : ''}`}
+              title="Cutoff Batches"
+              onClick={() => setActiveTab('batches')}
+            >
+              <span className="nav-btn-left">
+                <CalendarRange size={17} />
+                {!sidebarCollapsed && <span>Cutoff Batches</span>}
+              </span>
+              {!sidebarCollapsed && <span className="nav-badge">{periods.length}</span>}
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'payroll' ? 'active' : ''}`}
+              title="Site Payroll Sheets"
+              onClick={() => setActiveTab('payroll')}
+            >
+              <span className="nav-btn-left">
+                <Table2 size={17} />
+                {!sidebarCollapsed && <span>Site Payroll Sheets</span>}
+              </span>
+              {!sidebarCollapsed && <span className="nav-badge">{records.length}</span>}
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'summary' ? 'active' : ''}`}
+              title="Finance Summary (GCash/Cash)"
+              onClick={() => setActiveTab('summary')}
+            >
+              <span className="nav-btn-left">
+                <LayoutDashboard size={17} />
+                {!sidebarCollapsed && <span>Finance Summary (GCash/Cash)</span>}
+              </span>
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'payslips' ? 'active' : ''}`}
+              title="Employee Payslips"
+              onClick={() => {
+                setFocusedPayslipRecordId(null);
+                setActiveTab('payslips');
+              }}
+            >
+              <span className="nav-btn-left">
+                <FileText size={17} />
+                {!sidebarCollapsed && <span>Employee Payslips</span>}
+              </span>
+              {!sidebarCollapsed && <span className="nav-badge">Print</span>}
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'thirteenth' ? 'active' : ''}`}
+              title="13th Month Pay"
+              onClick={() => setActiveTab('thirteenth')}
+            >
+              <span className="nav-btn-left">
+                <Gift size={17} />
+                {!sidebarCollapsed && <span>13th Month Pay</span>}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Administration */}
         {userRole === 'ADMIN' && (
           <>
-            <div className="nav-section-label">Administration</div>
-            <div className="nav-list">
+            {!sidebarCollapsed && (
               <button
-                className={`nav-btn ${activeTab === 'staff' ? 'active' : ''}`}
-                onClick={() => setActiveTab('staff')}
+                type="button"
+                className="nav-section-btn"
+                onClick={() => toggleNavGroup('admin')}
               >
-                <span className="nav-btn-left">
-                  <UserCog size={17} />
-                  <span>HR Staff Accounts</span>
-                </span>
+                <span>Administration</span>
+                {openNavGroups.admin ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
-              <button
-                className={`nav-btn ${activeTab === 'audit' ? 'active' : ''}`}
-                onClick={() => setActiveTab('audit')}
-              >
-                <span className="nav-btn-left">
-                  <ClipboardList size={17} />
-                  <span>Audit Log</span>
-                </span>
-              </button>
-            </div>
+            )}
+            {(sidebarCollapsed || openNavGroups.admin) && (
+              <div className="nav-list">
+                <button
+                  className={`nav-btn ${activeTab === 'staff' ? 'active' : ''}`}
+                  title="HR Staff Accounts"
+                  onClick={() => setActiveTab('staff')}
+                >
+                  <span className="nav-btn-left">
+                    <UserCog size={17} />
+                    {!sidebarCollapsed && <span>HR Staff Accounts</span>}
+                  </span>
+                </button>
+                <button
+                  className={`nav-btn ${activeTab === 'audit' ? 'active' : ''}`}
+                  title="Audit Log"
+                  onClick={() => setActiveTab('audit')}
+                >
+                  <span className="nav-btn-left">
+                    <ClipboardList size={17} />
+                    {!sidebarCollapsed && <span>Audit Log</span>}
+                  </span>
+                </button>
+              </div>
+            )}
           </>
         )}
 
-        <div className="nav-section-label">Management &amp; HR</div>
-        <div className="nav-list">
+        {/* Management & HR */}
+        {!sidebarCollapsed && (
           <button
-            className={`nav-btn ${activeTab === 'sites' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sites')}
+            type="button"
+            className="nav-section-btn"
+            onClick={() => toggleNavGroup('hr')}
           >
-            <span className="nav-btn-left">
-              <Building2 size={17} />
-              <span>Project Sites (Add Site)</span>
-            </span>
-            <span className="nav-badge">{sites.length}</span>
+            <span>Management &amp; HR</span>
+            {openNavGroups.hr ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'employees' ? 'active' : ''}`}
-            onClick={() => setActiveTab('employees')}
-          >
-            <span className="nav-btn-left">
-              <Users size={17} />
-              <span>Employees (Add Employee)</span>
-            </span>
-            <span className="nav-badge">{employees.length}</span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'benefits' ? 'active' : ''}`}
-            onClick={() => setActiveTab('benefits')}
-          >
-            <span className="nav-btn-left">
-              <ShieldCheck size={17} />
-              <span>HR Benefits Module</span>
-            </span>
-          </button>
-
-          <button
-            className={`nav-btn ${activeTab === 'holidays' ? 'active' : ''}`}
-            onClick={() => setActiveTab('holidays')}
-          >
-            <span className="nav-btn-left">
-              <Calendar size={17} />
-              <span>Holiday Calendar</span>
-            </span>
-            <span className="nav-badge">{holidays.length}</span>
-          </button>
-        </div>
-
-        {/* Quick Site Jump List in Sidebar */}
-        <div className="nav-section-label">Quick Site Sheets</div>
-        <div className="nav-list" style={{ paddingBottom: 20 }}>
-          {sites.map((s) => (
+        )}
+        {(sidebarCollapsed || openNavGroups.hr) && (
+          <div className="nav-list">
             <button
-              key={s.id}
-              className="nav-btn"
-              style={{
-                padding: '7px 12px',
-                fontSize: 11.5,
-                background:
-                  activeTab === 'payroll' && Number(selectedSiteId) === Number(s.id)
-                    ? 'rgba(250, 204, 21, 0.16)'
-                    : 'transparent',
-                color:
-                  activeTab === 'payroll' && Number(selectedSiteId) === Number(s.id)
-                    ? '#facc15'
-                    : '#94a3b8',
-              }}
-              onClick={() => handleJumpToSite(s.id)}
+              className={`nav-btn ${activeTab === 'sites' ? 'active' : ''}`}
+              title="Project Sites (Add Site)"
+              onClick={() => setActiveTab('sites')}
             >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                • {s.code} {s.name}
+              <span className="nav-btn-left">
+                <Building2 size={17} />
+                {!sidebarCollapsed && <span>Project Sites (Add Site)</span>}
+              </span>
+              {!sidebarCollapsed && <span className="nav-badge">{sites.length}</span>}
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'employees' ? 'active' : ''}`}
+              title="Employees (Add Employee)"
+              onClick={() => setActiveTab('employees')}
+            >
+              <span className="nav-btn-left">
+                <Users size={17} />
+                {!sidebarCollapsed && <span>Employees (Add Employee)</span>}
+              </span>
+              {!sidebarCollapsed && <span className="nav-badge">{employees.length}</span>}
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'benefits' ? 'active' : ''}`}
+              title="HR Benefits Module"
+              onClick={() => setActiveTab('benefits')}
+            >
+              <span className="nav-btn-left">
+                <ShieldCheck size={17} />
+                {!sidebarCollapsed && <span>HR Benefits Module</span>}
               </span>
             </button>
-          ))}
-        </div>
+
+            <button
+              className={`nav-btn ${activeTab === 'holidays' ? 'active' : ''}`}
+              title="Holiday Calendar"
+              onClick={() => setActiveTab('holidays')}
+            >
+              <span className="nav-btn-left">
+                <Calendar size={17} />
+                {!sidebarCollapsed && <span>Holiday Calendar</span>}
+              </span>
+              {!sidebarCollapsed && <span className="nav-badge">{holidays.length}</span>}
+            </button>
+          </div>
+        )}
+
+        {/* Quick Site Jump List in Sidebar */}
+        {!sidebarCollapsed && (
+          <>
+            <button
+              type="button"
+              className="nav-section-btn"
+              onClick={() => toggleNavGroup('sites')}
+            >
+              <span>Quick Site Sheets ({sites.length})</span>
+              {openNavGroups.sites ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+            {openNavGroups.sites && (
+              <div className="nav-list" style={{ paddingBottom: 20 }}>
+                {sites.map((s) => (
+                  <button
+                    key={s.id}
+                    className="nav-btn"
+                    style={{
+                      padding: '7px 12px',
+                      fontSize: 11.5,
+                      background:
+                        activeTab === 'payroll' && Number(selectedSiteId) === Number(s.id)
+                          ? 'rgba(139, 92, 246, 0.2)'
+                          : 'transparent',
+                      color:
+                        activeTab === 'payroll' && Number(selectedSiteId) === Number(s.id)
+                          ? '#c4b5fd'
+                          : '#a1a1aa',
+                    }}
+                    onClick={() => handleJumpToSite(s.id)}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      • {s.code} {s.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </aside>
 
       {/* Main Content Area */}
@@ -484,16 +668,16 @@ export default function App() {
         <header className="topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <div>
-              <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
-                WEEKLY CONSTRUCTION PAYROLL SYSTEM
+              <div style={{ fontSize: 17, fontWeight: 800, color: '#111827', letterSpacing: '-0.02em' }}>
+                Weekly Construction Payroll
               </div>
-              <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Calendar size={13} color="#2563eb" />
+              <div style={{ fontSize: 12, color: '#6b7280', display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                <Calendar size={13} color="#8b5cf6" />
                 <span>Active Batch:</span>
                 {periods.length > 0 ? (
                   <select
                     className="select"
-                    style={{ padding: '2px 8px', fontSize: 12, fontWeight: 700, color: '#0f172a' }}
+                    style={{ padding: '3px 10px', fontSize: 12, fontWeight: 700, color: '#111827', borderRadius: 999 }}
                     value={activePeriod.id}
                     onChange={(e) => handleSelectPeriod(e.target.value)}
                   >
@@ -504,12 +688,12 @@ export default function App() {
                     ))}
                   </select>
                 ) : (
-                  <strong style={{ color: '#0f172a' }}>{activePeriod.period_covered}</strong>
+                  <strong style={{ color: '#111827' }}>{activePeriod.period_covered}</strong>
                 )}
                 <span>•</span>
                 <span
                   style={{
-                    color: backendConnected ? '#059669' : '#2563eb',
+                    color: backendConnected ? '#10b981' : '#8b5cf6',
                     fontWeight: 600,
                   }}
                 >
@@ -649,6 +833,8 @@ export default function App() {
                   onClearFocusedRecord={() => setFocusedPayslipRecordId(null)}
                 />
               )}
+
+              {activeTab === 'thirteenth' && <ThirteenthMonthModule sites={sites} />}
 
               {activeTab === 'staff' && userRole === 'ADMIN' && <StaffAccountsModule />}
               {activeTab === 'audit' && userRole === 'ADMIN' && <AuditLogModule />}

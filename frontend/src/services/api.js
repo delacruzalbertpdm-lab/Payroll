@@ -86,7 +86,7 @@ export async function fetchBootstrapAndPayroll(periodId = null) {
         benefit_config: remoteBoot.benefit_config,
         employees: remoteBoot.employees,
         periods: remoteBoot.periods,
-        holidays: remoteBoot.holidays || INITIAL_HOLIDAYS,
+        holidays: remoteBoot.holidays?.length ? remoteBoot.holidays : INITIAL_HOLIDAYS,
         records: remotePayroll.records,
       };
       saveLocalStore(store);
@@ -1090,4 +1090,82 @@ export async function deletePeriodApi(periodId) {
   store.records = (store.records || []).filter((r) => Number(r.period_id) !== Number(periodId));
   saveLocalStore(store);
   return { deleted: true };
+}
+
+export async function fetchThirteenthMonthApi(year = 2026) {
+  const remote = await tryFetch(`/thirteenth-month/?year=${encodeURIComponent(year)}`);
+  if (remote && Array.isArray(remote.rows)) return remote;
+
+  const store = loadLocalStore();
+  const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const targetYear = Number(year) || 2026;
+  const periodMap = {};
+  const yearPeriods = [];
+
+  (store.periods || []).forEach((p) => {
+    const ref = p.end_date || p.start_date || '';
+    let pYear = targetYear;
+    let pMonth = 11;
+    if (ref && /^\d{4}-\d{2}-\d{2}$/.test(ref)) {
+      pYear = Number(ref.slice(0, 4));
+      pMonth = Number(ref.slice(5, 7));
+    }
+    if (pYear === targetYear) {
+      yearPeriods.push(p);
+      periodMap[p.id] = { period: p, month: pMonth };
+    }
+  });
+
+  const empRecsMap = {};
+  (store.records || []).forEach((r) => {
+    if (!periodMap[r.period_id]) return;
+    if (!empRecsMap[r.employee_id]) empRecsMap[r.employee_id] = [];
+    empRecsMap[r.employee_id].push(r);
+  });
+
+  const siteLookup = {};
+  (store.sites || []).forEach((s) => {
+    siteLookup[s.id] = `${s.code} ${s.name}`;
+  });
+
+  const rows = (store.employees || [])
+    .filter((e) => e.is_active !== false || (empRecsMap[e.id] && empRecsMap[e.id].length > 0))
+    .map((emp) => {
+      const empRecs = empRecsMap[emp.id] || [];
+      const months = new Array(12).fill(0);
+      const batches = empRecs.map((r) => {
+        const meta = periodMap[r.period_id];
+        const mIdx = Math.max(1, Math.min(12, meta?.month || 1)) - 1;
+        const netVal = round2(parseFloat(r.net_pay) || 0);
+        months[mIdx] = round2(months[mIdx] + netVal);
+        return {
+          period_id: r.period_id,
+          period_covered: meta?.period?.period_covered || r.period_covered || '',
+          start_date: meta?.period?.start_date || '',
+          end_date: meta?.period?.end_date || '',
+          month: mIdx + 1,
+          status: meta?.period?.status || 'OPEN',
+          site_name: r.site_name || siteLookup[r.site_id] || '',
+          net_pay: netVal,
+        };
+      });
+      const totalNet = round2(months.reduce((a, b) => a + b, 0));
+      return {
+        employee_id: emp.id,
+        employee_name: emp.full_name,
+        role: emp.role || 'Worker',
+        site_id: emp.site_id,
+        site_name: siteLookup[emp.site_id] || 'Unassigned',
+        months,
+        total_net_received: totalNet,
+        thirteenth_month_pay: round2(totalNet / 12),
+        batches,
+      };
+    });
+
+  return {
+    year: targetYear,
+    period_count: yearPeriods.length,
+    rows,
+  };
 }

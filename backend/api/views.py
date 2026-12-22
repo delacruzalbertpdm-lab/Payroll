@@ -182,7 +182,9 @@ def serialize_record(r):
 
 @csrf_exempt
 def bootstrap_view(request):
+    from .seed import ensure_default_holidays
     seed_initial_data(force=False)
+    ensure_default_holidays()
     sites = [serialize_site(s) for s in Site.objects.all()]
     cfg = serialize_benefit_config(BenefitConfig.get_solo())
     employees = [serialize_employee(e) for e in Employee.objects.select_related('site').all()]
@@ -851,6 +853,8 @@ def records_view(request, record_id=None):
 @csrf_exempt
 def holidays_view(request, holiday_id=None):
     if request.method == 'GET':
+        from .seed import ensure_default_holidays
+        ensure_default_holidays()
         items = [
             {
                 'id': h.id,
@@ -1300,3 +1304,82 @@ def users_view(request, user_id=None):
         return JsonResponse({'deleted': True})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def thirteenth_month_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'GET required'}, status=405)
+
+    try:
+        year = int(request.GET.get('year', 2026))
+    except (TypeError, ValueError):
+        year = 2026
+
+    periods = list(PayrollPeriod.objects.all())
+    year_periods = []
+    period_month_map = {}
+
+    for p in periods:
+        ref_date = p.end_date or p.start_date
+        if ref_date:
+            p_year = ref_date.year
+            p_month = ref_date.month
+        else:
+            p_year = year
+            p_month = 11
+        if p_year == year:
+            year_periods.append(p)
+            period_month_map[p.id] = p_month
+
+    records = list(
+        PayrollRecord.objects.filter(period__in=year_periods)
+        .select_related('employee', 'site', 'period')
+    )
+    emp_records_map = {}
+    for r in records:
+        emp_records_map.setdefault(r.employee_id, []).append(r)
+
+    employees = list(Employee.objects.select_related('site').all())
+    rows = []
+    for emp in employees:
+        emp_recs = emp_records_map.get(emp.id, [])
+        if not emp.is_active and not emp_recs:
+            continue
+
+        months = [0.0] * 12
+        batches = []
+        for r in emp_recs:
+            m_idx = max(1, min(12, period_month_map.get(r.period_id, 1))) - 1
+            net_val = round(to_float(r.net_pay), 2)
+            months[m_idx] = round(months[m_idx] + net_val, 2)
+            batches.append({
+                'period_id': r.period_id,
+                'period_covered': r.period.period_covered,
+                'start_date': r.period.start_date.isoformat() if r.period.start_date else '',
+                'end_date': r.period.end_date.isoformat() if r.period.end_date else '',
+                'month': m_idx + 1,
+                'status': r.period.status,
+                'site_name': f'{r.site.code} {r.site.name}' if r.site else '',
+                'net_pay': net_val,
+            })
+
+        total_net = round(sum(months), 2)
+        thirteenth = round(total_net / 12.0, 2)
+        rows.append({
+            'employee_id': emp.id,
+            'employee_name': emp.full_name,
+            'role': emp.role,
+            'site_id': emp.site_id,
+            'site_name': f'{emp.site.code} {emp.site.name}' if emp.site else 'Unassigned',
+            'months': months,
+            'total_net_received': total_net,
+            'thirteenth_month_pay': thirteenth,
+            'batches': batches,
+        })
+
+    return JsonResponse({
+        'year': year,
+        'period_count': len(year_periods),
+        'rows': rows,
+    })

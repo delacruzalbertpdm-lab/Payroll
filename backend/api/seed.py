@@ -1,7 +1,40 @@
 from decimal import Decimal
 from datetime import date
 from django.contrib.auth.models import User
-from .models import Site, BenefitConfig, Employee, PayrollPeriod, PayrollRecord, UserProfile
+from .models import Site, BenefitConfig, Employee, Holiday, PayrollPeriod, PayrollRecord, UserProfile
+
+
+DEFAULT_PH_HOLIDAYS = [
+    (date(2026, 1, 1), "New Year's Day", 'REGULAR'),
+    (date(2026, 2, 17), 'Chinese New Year', 'SPECIAL'),
+    (date(2026, 2, 25), 'EDSA Anniversary', 'SPECIAL'),
+    (date(2026, 4, 2), 'Maundy Thursday', 'REGULAR'),
+    (date(2026, 4, 3), 'Good Friday', 'REGULAR'),
+    (date(2026, 4, 4), 'Black Saturday', 'SPECIAL'),
+    (date(2026, 4, 9), 'Araw ng Kagitingan', 'REGULAR'),
+    (date(2026, 5, 1), 'Labor Day', 'REGULAR'),
+    (date(2026, 6, 12), 'Independence Day', 'REGULAR'),
+    (date(2026, 8, 21), 'Ninoy Aquino Day', 'SPECIAL'),
+    (date(2026, 8, 31), 'National Heroes Day', 'REGULAR'),
+    (date(2026, 11, 1), "All Saints' Day", 'SPECIAL'),
+    (date(2026, 11, 2), "All Souls' Day", 'SPECIAL'),
+    (date(2026, 11, 30), 'Bonifacio Day', 'REGULAR'),
+    (date(2026, 12, 8), 'Feast of the Immaculate Conception', 'SPECIAL'),
+    (date(2026, 12, 24), 'Christmas Eve', 'SPECIAL'),
+    (date(2026, 12, 25), 'Christmas Day', 'REGULAR'),
+    (date(2026, 12, 30), 'Rizal Day', 'REGULAR'),
+    (date(2026, 12, 31), 'Last Day of the Year', 'SPECIAL'),
+]
+
+
+def ensure_default_holidays():
+    if Holiday.objects.count() >= 10:
+        return
+    for d, name, htype in DEFAULT_PH_HOLIDAYS:
+        Holiday.objects.get_or_create(
+            date=d,
+            defaults={'name': name, 'holiday_type': htype, 'auto_apply': True},
+        )
 
 
 def ensure_default_users():
@@ -15,6 +48,7 @@ def ensure_default_users():
 
 def seed_initial_data(force=False):
     ensure_default_users()
+    ensure_default_holidays()
     if PayrollPeriod.objects.exists() and not force:
         return False
 

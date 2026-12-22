@@ -24,5 +24,6 @@ urlpatterns = [
     path('audit-logs/', views.audit_log_view, name='audit-logs'),
     path('users/', views.users_view, name='users'),
     path('users/<int:user_id>/', views.users_view, name='user-detail'),
+    path('thirteenth-month/', views.thirteenth_month_view, name='thirteenth-month'),
 ]
 
