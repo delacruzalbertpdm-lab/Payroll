@@ -1038,6 +1038,8 @@ def login_view(request):
         return JsonResponse({'error': 'POST required'}, status=405)
 
     try:
+        from .seed import ensure_default_users
+        ensure_default_users()
         data = json.loads(request.body)
 
         username = data.get('username', '').strip()

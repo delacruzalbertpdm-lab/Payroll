@@ -7,7 +7,8 @@ import {
 } from '../data/initialPayrollData';
 
 const STORAGE_KEY = 'buildcore_construction_payroll_v1';
-const API_BASE = (import.meta.env?.VITE_API_URL || '/api').replace(/\/+$/, '');
+const rawApiBase = (import.meta.env?.VITE_API_URL || '/api').replace(/\/+$/, '');
+const API_BASE = rawApiBase === '/api' || rawApiBase.endsWith('/api') ? rawApiBase : `${rawApiBase}/api`;
 
 function loadLocalStore() {
   try {

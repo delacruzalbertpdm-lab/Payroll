@@ -1,9 +1,20 @@
 from decimal import Decimal
 from datetime import date
-from .models import Site, BenefitConfig, Employee, PayrollPeriod, PayrollRecord
+from django.contrib.auth.models import User
+from .models import Site, BenefitConfig, Employee, PayrollPeriod, PayrollRecord, UserProfile
+
+
+def ensure_default_users():
+    if User.objects.exists():
+        return
+    admin_u = User.objects.create_superuser(username='admin', email='', password='Admin@2026')
+    UserProfile.objects.get_or_create(user=admin_u, defaults={'role': 'ADMIN'})
+    hr_u = User.objects.create_user(username='hrstaff', password='HrStaff@2026')
+    UserProfile.objects.get_or_create(user=hr_u, defaults={'role': 'HR_STAFF'})
 
 
 def seed_initial_data(force=False):
+    ensure_default_users()
     if PayrollPeriod.objects.exists() and not force:
         return False
 
