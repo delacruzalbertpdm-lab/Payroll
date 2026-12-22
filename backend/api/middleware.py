@@ -21,7 +21,7 @@ class CorsMiddleware:
             'http://127.0.0.1:5174',
         ]
 
-        if origin in allowed_origins:
+        if origin in allowed_origins or origin.endswith('.onrender.com'):
             response['Access-Control-Allow-Origin'] = origin
 
         response['Access-Control-Allow-Credentials'] = 'true'

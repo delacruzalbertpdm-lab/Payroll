@@ -7,7 +7,7 @@ import {
 } from '../data/initialPayrollData';
 
 const STORAGE_KEY = 'buildcore_construction_payroll_v1';
-const API_BASE = '/api';
+const API_BASE = (import.meta.env?.VITE_API_URL || '/api').replace(/\/+$/, '');
 
 function loadLocalStore() {
   try {
@@ -574,7 +574,7 @@ export async function applyPeriodHolidaysApi(periodId) {
   };
 }
 
-const AUTH_API = '/api';
+const AUTH_API = API_BASE;
 const AUTH_STORAGE_KEY = 'buildcore_auth_v1';
 
 function getLocalAuthStore() {
