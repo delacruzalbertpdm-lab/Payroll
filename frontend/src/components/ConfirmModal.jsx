@@ -1,13 +1,11 @@
 import React from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 
 export default function ConfirmModal({
   open,
-  title = 'Confirm Action',
-  message = 'Are you sure you want to proceed?',
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
-  variant = 'danger', // 'danger' | 'warning'
+  title = 'Confirm',
+  message = 'Are you sure?',
+  variant = 'danger',
   onConfirm,
   onCancel,
 }) {
@@ -39,72 +37,41 @@ export default function ConfirmModal({
         style={{
           background: '#ffffff',
           borderRadius: 20,
-          padding: 24,
+          padding: '22px 24px',
           width: '100%',
-          maxWidth: 420,
+          maxWidth: 380,
           boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)',
           border: '1px solid #eef0f4',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: '50%',
-                background: iconBg,
-                color: iconColor,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <AlertTriangle size={22} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: 16.5, fontWeight: 800, color: '#111827' }}>{title}</h3>
-              <p style={{ fontSize: 12.5, color: '#6b7280', marginTop: 2 }}>
-                Please confirm before continuing
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div
             style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#9ca3af',
-              cursor: 'pointer',
-              padding: 4,
+              width: 40,
+              height: 40,
+              borderRadius: '50%',
+              background: iconBg,
+              color: iconColor,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
             }}
-            aria-label="Close"
           >
-            <X size={18} />
-          </button>
+            <AlertTriangle size={20} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h3 style={{ fontSize: 15.5, fontWeight: 800, color: '#111827' }}>{title}</h3>
+            <p style={{ fontSize: 13, color: '#4b5563', marginTop: 3, lineHeight: 1.4 }}>
+              {message}
+            </p>
+          </div>
         </div>
 
-        <div
-          style={{
-            marginTop: 14,
-            padding: '12px 14px',
-            borderRadius: 12,
-            background: isDanger ? '#fff1f2' : '#fffbeb',
-            border: `1px solid ${isDanger ? '#fecdd3' : '#fde68a'}`,
-            fontSize: 13,
-            color: '#1f2937',
-            lineHeight: 1.5,
-          }}
-        >
-          {message}
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
           <button type="button" className="btn btn-outline btn-sm" onClick={onCancel}>
-            {cancelText}
+            No
           </button>
           <button
             type="button"
@@ -112,13 +79,15 @@ export default function ConfirmModal({
             style={{
               background: btnBg,
               color: '#ffffff',
+              minWidth: 70,
+              justifyContent: 'center',
               boxShadow: isDanger
-                ? '0 4px 12px rgba(225, 29, 72, 0.3)'
-                : '0 4px 12px rgba(217, 119, 6, 0.3)',
+                ? '0 4px 12px rgba(225, 29, 72, 0.28)'
+                : '0 4px 12px rgba(217, 119, 6, 0.28)',
             }}
             onClick={onConfirm}
           >
-            {confirmText}
+            Yes
           </button>
         </div>
       </div>

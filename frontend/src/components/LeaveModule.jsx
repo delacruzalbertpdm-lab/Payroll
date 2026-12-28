@@ -201,12 +201,11 @@ export default function LeaveModule({
   const handleAction = (leaveId, action, label = '') => {
     if (action === 'delete' || action === 'reject') {
       setConfirmState({
-        title: action === 'delete' ? 'Delete Leave Request' : 'Reject Leave Request',
+        title: action === 'delete' ? 'Delete Leave' : 'Reject Leave',
         message:
           action === 'delete'
-            ? `Are you sure you want to delete this leave request${label ? ` (${label})` : ''}? If it was approved, it will also be removed from the active payroll.`
-            : `Are you sure you want to reject this leave request${label ? ` (${label})` : ''}?`,
-        confirmText: action === 'delete' ? 'Yes, Delete' : 'Yes, Reject',
+            ? `Delete leave request${label ? ` (${label})` : ''}?`
+            : `Reject leave request${label ? ` (${label})` : ''}?`,
         variant: 'danger',
         onConfirm: () => {
           setConfirmState(null);
@@ -247,8 +246,7 @@ export default function LeaveModule({
   const handleDeleteType = (lt) => {
     setConfirmState({
       title: 'Delete Leave Type',
-      message: `Are you sure you want to remove "${lt.code} - ${lt.name}"?`,
-      confirmText: 'Yes, Delete',
+      message: `Delete "${lt.code} - ${lt.name}"?`,
       variant: 'danger',
       onConfirm: async () => {
         setConfirmState(null);
@@ -931,7 +929,6 @@ export default function LeaveModule({
         open={Boolean(confirmState)}
         title={confirmState?.title}
         message={confirmState?.message}
-        confirmText={confirmState?.confirmText}
         variant={confirmState?.variant}
         onConfirm={confirmState?.onConfirm}
         onCancel={() => setConfirmState(null)}

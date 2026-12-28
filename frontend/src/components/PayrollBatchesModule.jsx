@@ -13,6 +13,7 @@ import {
   Sparkles,
   FileSpreadsheet,
 } from 'lucide-react';
+import ConfirmModal from './ConfirmModal';
 import PaginationBar from './PaginationBar';
 import { getHolidaysInPeriod } from '../data/initialPayrollData';
 
@@ -53,6 +54,7 @@ export default function PayrollBatchesModule({
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [saving, setSaving] = useState(false);
+  const [confirmBatch, setConfirmBatch] = useState(null);
 
   const [form, setForm] = useState({
     start_date: '2026-12-01',
@@ -327,11 +329,7 @@ export default function PayrollBatchesModule({
                               style={{ width: 32, height: 32, padding: 0, justifyContent: 'center' }}
                               title="Delete Draft Batch"
                               aria-label="Delete Draft Batch"
-                              onClick={() => {
-                                if (window.confirm(`Delete draft batch "${p.period_covered}" and all its payroll entries?`)) {
-                                  onDeletePeriod(p.id);
-                                }
-                              }}
+                              onClick={() => setConfirmBatch(p)}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -476,6 +474,18 @@ export default function PayrollBatchesModule({
           </div>
         </div>
       )}
+      <ConfirmModal
+        open={Boolean(confirmBatch)}
+        title="Delete Batch"
+        message={`Delete "${confirmBatch?.period_covered || 'this batch'}"?`}
+        variant="danger"
+        onConfirm={() => {
+          const id = confirmBatch?.id;
+          setConfirmBatch(null);
+          if (id) onDeletePeriod(id);
+        }}
+        onCancel={() => setConfirmBatch(null)}
+      />
     </div>
   );
 }

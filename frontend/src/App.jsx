@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   FileText,
   HardHat,
-  RotateCcw,
+  RefreshCw,
   Calendar,
   ClipboardList,
   Home,
@@ -36,7 +36,6 @@ import {
   createRecordApi,
   updateRecordApi,
   deleteRecordApi,
-  resetToSampleExcelData,
   upsertHolidayApi,
   deleteHolidayApi,
   applyPeriodHolidaysApi,
@@ -285,9 +284,8 @@ export default function App() {
   const handleDeleteSite = (siteId) => {
     const site = sites.find((s) => Number(s.id) === Number(siteId));
     askConfirm({
-      title: 'Delete Project Site',
-      message: `Are you sure you want to delete "${site ? `${site.code} ${site.name}` : 'this site'}"? All payroll records linked to this site will also be removed.`,
-      confirmText: 'Yes, Delete Site',
+      title: 'Delete Site',
+      message: `Delete "${site ? `${site.code} ${site.name}` : 'this site'}"?`,
       variant: 'danger',
       onConfirm: async () => {
         closeConfirm();
@@ -319,8 +317,7 @@ export default function App() {
     const emp = employees.find((e) => Number(e.id) === Number(empId));
     askConfirm({
       title: 'Delete Employee',
-      message: `Are you sure you want to remove "${emp?.full_name || 'this employee'}"? This will also remove their payroll entries in the active batch.`,
-      confirmText: 'Yes, Delete Employee',
+      message: `Remove "${emp?.full_name || 'this employee'}"?`,
       variant: 'danger',
       onConfirm: async () => {
         closeConfirm();
@@ -354,9 +351,8 @@ export default function App() {
   const handleDeleteRecord = (recordId) => {
     const rec = records.find((r) => Number(r.id) === Number(recordId));
     askConfirm({
-      title: 'Remove Payroll Entry',
-      message: `Are you sure you want to delete the payroll record for "${rec?.employee_name || 'this worker'}"?`,
-      confirmText: 'Yes, Remove Entry',
+      title: 'Remove Entry',
+      message: `Remove "${rec?.employee_name || 'this worker'}" from this payroll sheet?`,
       variant: 'danger',
       onConfirm: async () => {
         closeConfirm();
@@ -366,18 +362,8 @@ export default function App() {
     });
   };
 
-  const handleResetDemo = () => {
-    askConfirm({
-      title: 'Reset Excel Data',
-      message: 'Are you sure you want to reset local payroll data back to the default sample Excel dataset? Any unsaved local edits will be overwritten.',
-      confirmText: 'Yes, Reset Data',
-      variant: 'warning',
-      onConfirm: () => {
-        closeConfirm();
-        resetToSampleExcelData();
-        loadData();
-      },
-    });
+  const handleRefreshData = async () => {
+    await loadData(selectedPeriodId);
   };
 
   const handleJumpToSite = (siteId) => {
@@ -399,8 +385,7 @@ export default function App() {
     const hol = holidays.find((h) => Number(h.id) === Number(holidayId));
     askConfirm({
       title: 'Delete Holiday',
-      message: `Are you sure you want to delete "${hol ? `${hol.name} (${hol.date})` : 'this holiday'}" from the calendar?`,
-      confirmText: 'Yes, Delete Holiday',
+      message: `Delete "${hol ? hol.name : 'this holiday'}"?`,
       variant: 'danger',
       onConfirm: async () => {
         closeConfirm();
@@ -780,19 +765,18 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
               className="btn btn-outline btn-sm"
-              title="Reset to exact uploaded Excel data"
-              onClick={handleResetDemo}
+              title="Refresh data across all modules"
+              onClick={handleRefreshData}
             >
-              <RotateCcw size={13} /> Reset Excel Data
+              <RefreshCw size={13} /> Refresh
             </button>
 
             <button
               className="btn btn-outline btn-sm"
               onClick={() =>
                 askConfirm({
-                  title: 'Log Out of System',
-                  message: 'Are you sure you want to log out of your current session?',
-                  confirmText: 'Yes, Log Out',
+                  title: 'Log Out',
+                  message: 'Are you sure you want to log out?',
                   variant: 'warning',
                   onConfirm: () => {
                     closeConfirm();
@@ -950,7 +934,6 @@ export default function App() {
         open={Boolean(confirmState)}
         title={confirmState?.title}
         message={confirmState?.message}
-        confirmText={confirmState?.confirmText}
         variant={confirmState?.variant}
         onConfirm={confirmState?.onConfirm}
         onCancel={closeConfirm}

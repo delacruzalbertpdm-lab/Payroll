@@ -11,6 +11,7 @@ import {
   RefreshCw,
   KeyRound,
 } from 'lucide-react';
+import ConfirmModal from './ConfirmModal';
 import {
   fetchUsersApi,
   createUserAccountApi,
@@ -38,6 +39,7 @@ export default function StaffAccountsModule() {
   const [resetTarget, setResetTarget] = useState(null);
   const [resetPw, setResetPw] = useState({ password: '', confirm_password: '' });
   const [resetError, setResetError] = useState('');
+  const [confirmUser, setConfirmUser] = useState(null);
 
   const loadUsers = async () => {
     try {
@@ -97,11 +99,17 @@ export default function StaffAccountsModule() {
     }
   };
 
-  const handleDelete = async (user) => {
-    if (!window.confirm(`Delete account "${user.username}"?`)) return;
+  const handleDelete = (user) => {
+    setConfirmUser(user);
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!confirmUser) return;
+    const target = confirmUser;
+    setConfirmUser(null);
     try {
       setError('');
-      await deleteUserAccountApi(user.id);
+      await deleteUserAccountApi(target.id);
       await loadUsers();
     } catch (err) {
       setError(err.message || 'Failed to delete account.');
@@ -490,6 +498,14 @@ export default function StaffAccountsModule() {
           </div>
         </div>
       )}
+      <ConfirmModal
+        open={Boolean(confirmUser)}
+        title="Delete Account"
+        message={`Delete account "${confirmUser?.username || ''}"?`}
+        variant="danger"
+        onConfirm={confirmDeleteUser}
+        onCancel={() => setConfirmUser(null)}
+      />
     </div>
   );
 }

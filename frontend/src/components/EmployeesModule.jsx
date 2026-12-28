@@ -196,9 +196,9 @@ export default function EmployeesModule({
               {(pageSize === 'ALL'
                 ? filteredEmployees
                 : filteredEmployees.slice(
-                    (currentPage - 1) * Number(pageSize),
-                    currentPage * Number(pageSize)
-                  )
+                  (currentPage - 1) * Number(pageSize),
+                  currentPage * Number(pageSize)
+                )
               ).map((emp, idx) => (
                 <tr key={emp.id}>
                   <td className="mono" style={{ textAlign: 'center', color: '#64748b' }}>
@@ -222,9 +222,8 @@ export default function EmployeesModule({
                   </td>
                   <td style={{ textAlign: 'center' }}>
                     <span
-                      className={`badge ${
-                        emp.payment_method === 'GCASH' ? 'badge-gcash' : 'badge-cash'
-                      }`}
+                      className={`badge ${emp.payment_method === 'GCASH' ? 'badge-gcash' : 'badge-cash'
+                        }`}
                     >
                       {emp.payment_method === 'GCASH' ? (
                         <Wallet size={12} />
@@ -289,7 +288,7 @@ export default function EmployeesModule({
                   <td style={{ textAlign: 'center' }}>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
                       <button className="btn btn-outline btn-sm" onClick={() => openEdit(emp)}>
-                        <Edit3 size={12} /> Edit
+                        <Edit3 size={12} />
                       </button>
                       <button
                         className="btn btn-danger-ghost btn-sm"
