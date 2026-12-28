@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import PaginationBar from './PaginationBar';
+import FloatingAddButton from './FloatingAddButton';
 import { expandHolidaysForYear, getHolidaysInPeriod } from '../data/initialPayrollData';
 import {
   Calendar as CalendarIcon,
@@ -235,12 +236,6 @@ export default function HolidayCalendarModule({
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            className="btn btn-outline"
-            onClick={() => openDateModal(`${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`)}
-          >
-            <Plus size={15} /> Add Holiday Date
-          </button>
           <button className="btn btn-emerald" onClick={handleApplyToPayroll}>
             <Sparkles size={15} /> Auto-Apply Period Holidays to Payroll ({periodHolidays.length})
           </button>
@@ -627,6 +622,10 @@ export default function HolidayCalendarModule({
           </div>
         </div>
       )}
+      <FloatingAddButton
+        title="Add Holiday Date"
+        onClick={() => openDateModal(`${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`)}
+      />
     </div>
   );
 }

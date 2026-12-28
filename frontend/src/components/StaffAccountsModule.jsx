@@ -12,6 +12,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
+import FloatingAddButton from './FloatingAddButton';
 import {
   fetchUsersApi,
   createUserAccountApi,
@@ -175,9 +176,6 @@ export default function StaffAccountsModule() {
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-outline btn-sm" onClick={loadUsers}>
             <RefreshCw size={14} /> Refresh
-          </button>
-          <button className="btn btn-primary" onClick={() => setShowModal(true)}>
-            <UserPlus size={16} /> Create HR Staff Account
           </button>
         </div>
       </div>
@@ -518,6 +516,7 @@ export default function StaffAccountsModule() {
         onConfirm={confirmAction?.onConfirm}
         onCancel={() => setConfirmAction(null)}
       />
+      <FloatingAddButton title="Create HR Staff Account" onClick={() => setShowModal(true)} />
     </div>
   );
 }

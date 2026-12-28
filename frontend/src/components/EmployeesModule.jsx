@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import PaginationBar from './PaginationBar';
+import FloatingAddButton from './FloatingAddButton';
 import {
   UserPlus,
   Search,
@@ -122,9 +123,6 @@ export default function EmployeesModule({
             Vale balances, and toggle uniform HR benefits.
           </div>
         </div>
-        <button className="btn btn-primary" onClick={openAdd}>
-          <UserPlus size={16} /> Add New Employee
-        </button>
       </div>
 
       {/* Filters */}
@@ -582,6 +580,7 @@ export default function EmployeesModule({
           </div>
         </div>
       )}
+      <FloatingAddButton title="Add New Employee" onClick={openAdd} />
     </div>
   );
 }

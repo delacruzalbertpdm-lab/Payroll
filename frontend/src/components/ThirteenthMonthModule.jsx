@@ -28,7 +28,25 @@ export default function ThirteenthMonthModule({ sites }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState({ year: 2026, period_count: 0, rows: [] });
   const [selectedEmpId, setSelectedEmpId] = useState(null);
+  const [expandedMonth, setExpandedMonth] = useState(null);
   const [printSlipList, setPrintSlipList] = useState([]);
+
+  const getMonthlyBreakdown = (emp) => {
+    const map = {};
+    (emp?.batches || []).forEach((b) => {
+      const m = Math.max(1, Math.min(12, b.month || 1));
+      if (!map[m]) map[m] = { month: m, label: MONTHS[m - 1], total: 0, batches: [] };
+      map[m].total += parseFloat(b.net_pay) || 0;
+      map[m].batches.push(b);
+    });
+    (emp?.months || []).forEach((val, idx) => {
+      const m = idx + 1;
+      if (val > 0 && !map[m]) {
+        map[m] = { month: m, label: MONTHS[idx], total: val, batches: [] };
+      }
+    });
+    return Object.values(map).sort((a, b) => a.month - b.month);
+  };
   const [pageSize, setPageSize] = useState(15);
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -121,18 +139,15 @@ export default function ThirteenthMonthModule({ sites }) {
       slips.slice(pageIdx * 4, pageIdx * 4 + 4)
     );
     const renderSlipHtml = (emp) => {
-      const batchRows = (emp.batches || []).length === 0
-        ? `<div style="color:#94a3b8;font-size:9.5px">No cutoff batches</div>`
-        : emp.batches
-            .slice(0, 5)
+      const monthlyList = getMonthlyBreakdown(emp);
+      const monthRows = monthlyList.length === 0
+        ? `<div style="color:#94a3b8;font-size:9.5px">No monthly salary recorded</div>`
+        : monthlyList
             .map(
-              (b) =>
-                `<div style="display:flex;justify-content:space-between;font-size:9.5px;padding:1px 0"><span style="color:#334155">${b.period_covered}</span><span style="font-family:monospace;font-weight:600">₱${fmt(b.net_pay)}</span></div>`
+              (m) =>
+                `<div style="display:flex;justify-content:space-between;font-size:9.5px;padding:1.5px 0"><span style="color:#334155;font-weight:700">${m.label} ${year}</span><span style="font-family:monospace;font-weight:600">₱${fmt(m.total)}</span></div>`
             )
-            .join('') +
-          ((emp.batches || []).length > 5
-            ? `<div style="font-size:8.5px;color:#64748b;font-style:italic">+ ${emp.batches.length - 5} more batch(es)...</div>`
-            : '');
+            .join('');
       return `
         <div class="slip">
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #0f172a;padding-bottom:5px;margin-bottom:6px">
@@ -142,7 +157,7 @@ export default function ThirteenthMonthModule({ sites }) {
             </div>
             <div style="text-align:right;font-size:9px;color:#475569">
               <div>${new Date().toLocaleDateString('en-PH')}</div>
-              <div>${(emp.batches || []).length} batch(es)</div>
+              <div>${monthlyList.length} month(s)</div>
             </div>
           </div>
           <div style="margin-bottom:6px">
@@ -150,7 +165,7 @@ export default function ThirteenthMonthModule({ sites }) {
             <div style="color:#475569;font-size:9.5px">${emp.site_name} • ${emp.role || 'Site Worker'}</div>
           </div>
           <div style="border-top:1px dashed #cbd5e1;border-bottom:1px dashed #cbd5e1;padding:5px 0;margin-bottom:6px">
-            ${batchRows}
+            ${monthRows}
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdf4;border:1px solid #86efac;border-radius:4px;padding:5px 8px;margin-bottom:10px">
             <div>
@@ -246,19 +261,33 @@ export default function ThirteenthMonthModule({ sites }) {
               </option>
             ))}
           </select>
-          <button className="btn btn-outline btn-sm" onClick={() => loadData(year)} title="Refresh">
+          <button
+            className="btn btn-outline btn-sm"
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+            onClick={() => loadData(year)}
+            title="Refresh"
+            aria-label="Refresh"
+          >
             <RefreshCw size={14} />
           </button>
-          <button className="btn btn-outline btn-sm" onClick={handleExportCsv} title="Export CSV">
-            <Download size={14} /> Export CSV
+          <button
+            className="btn btn-outline btn-sm"
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+            onClick={handleExportCsv}
+            title="Export CSV"
+            aria-label="Export CSV"
+          >
+            <Download size={14} />
           </button>
           <button
             className="btn btn-primary btn-sm"
+            style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
             onClick={() => setPrintSlipList(filteredRows)}
             disabled={filteredRows.length === 0}
             title="Print All 13th Month Payslips (4 per page)"
+            aria-label="Print All 13th Month Payslips"
           >
-            <Printer size={14} /> Print All (4/page)
+            <Printer size={14} />
           </button>
         </div>
       </div>
@@ -521,42 +550,85 @@ export default function ThirteenthMonthModule({ sites }) {
               </div>
 
               <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {(selectedEmp.batches || []).length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: 24, fontSize: 13, color: '#64748b' }}>
-                    No payroll cutoff batches recorded for {year}.
-                  </div>
-                ) : (
-                  selectedEmp.batches.map((b, bIdx) => (
-                    <div
-                      key={`${b.period_id}-${bIdx}`}
-                      style={{
-                        border: '1px solid #e2e8f0',
-                        borderRadius: 10,
-                        padding: '12px 14px',
-                        background: '#fff',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontWeight: 800, fontSize: 13, color: '#0f172a' }}>
-                          {b.period_covered}
-                        </span>
-                        <span className="badge badge-gcash" style={{ fontSize: 10.5 }}>
-                          {b.status}
-                        </span>
+                {(() => {
+                  const monthlyList = getMonthlyBreakdown(selectedEmp);
+                  if (monthlyList.length === 0) {
+                    return (
+                      <div style={{ textAlign: 'center', padding: 24, fontSize: 13, color: '#64748b' }}>
+                        No monthly salary recorded for {year}.
                       </div>
-                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>
-                        {MONTHS[(b.month || 1) - 1]} {year} •{' '}
-                        {b.start_date && b.end_date ? `${b.start_date} → ${b.end_date}` : '—'}
+                    );
+                  }
+                  return monthlyList.map((m) => {
+                    const isOpen = expandedMonth === m.month;
+                    return (
+                      <div
+                        key={m.month}
+                        style={{
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 12,
+                          padding: '12px 14px',
+                          background: '#fff',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: 13.5, color: '#0f172a' }}>
+                              {m.label} {year}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#64748b' }}>
+                              {m.batches.length} cutoff batch(es)
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span className="mono" style={{ fontWeight: 800, color: '#15803d', fontSize: 14 }}>
+                              ₱{fmt(m.total)}
+                            </span>
+                            {m.batches.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '4px 10px', fontSize: 11 }}
+                                onClick={() => setExpandedMonth(isOpen ? null : m.month)}
+                              >
+                                <Eye size={12} /> {isOpen ? 'Hide' : 'View'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isOpen && (
+                          <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #e2e8f0', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {m.batches.map((b, bIdx) => (
+                              <div
+                                key={`${b.period_id}-${bIdx}`}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  background: '#f8fafc',
+                                  borderRadius: 8,
+                                  padding: '7px 10px',
+                                  fontSize: 11.5,
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontWeight: 700, color: '#0f172a' }}>{b.period_covered}</div>
+                                  <div style={{ fontSize: 10.5, color: '#64748b' }}>
+                                    {b.start_date && b.end_date ? `${b.start_date} → ${b.end_date}` : '—'} • {b.status}
+                                  </div>
+                                </div>
+                                <span className="mono" style={{ fontWeight: 700, color: '#15803d' }}>
+                                  ₱{fmt(b.net_pay)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTop: '1px dashed #e2e8f0' }}>
-                        <span style={{ fontSize: 11.5, color: '#475569', fontWeight: 600 }}>Net Salary Received</span>
-                        <span className="mono" style={{ fontWeight: 800, color: '#15803d', fontSize: 13.5 }}>
-                          ₱{fmt(b.net_pay)}
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
+                    );
+                  });
+                })()}
               </div>
               <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'flex-end' }}>
                 <button
@@ -622,23 +694,33 @@ export default function ThirteenthMonthModule({ sites }) {
                   ? `13th Month Payslip — ${printSlipList[0].employee_name}`
                   : `Print All 13th Month Payslips (${printSlipList.length} employees • 4 per page)`}
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
                 <button
                   className="btn btn-outline btn-sm"
-                  style={{ background: '#1e293b', color: '#fff', borderColor: '#334155' }}
+                  style={{ width: 34, height: 34, padding: 0, justifyContent: 'center', background: '#1e293b', color: '#fff', borderColor: '#334155' }}
                   onClick={() => handleDownloadSlips(printSlipList)}
+                  title="Download HTML"
+                  aria-label="Download"
                 >
-                  <Download size={14} /> Download
+                  <Download size={15} />
                 </button>
-                <button className="btn btn-emerald btn-sm" onClick={() => window.print()}>
-                  <Printer size={14} /> Print {printSlipList.length > 1 ? 'All' : 'Payslip'}
+                <button
+                  className="btn btn-emerald btn-sm"
+                  style={{ width: 34, height: 34, padding: 0, justifyContent: 'center' }}
+                  onClick={() => window.print()}
+                  title={printSlipList.length > 1 ? 'Print All' : 'Print Payslip'}
+                  aria-label="Print"
+                >
+                  <Printer size={15} />
                 </button>
                 <button
                   className="btn btn-outline btn-sm"
-                  style={{ background: '#1e293b', color: '#fff', borderColor: '#334155' }}
+                  style={{ width: 34, height: 34, padding: 0, justifyContent: 'center', background: '#1e293b', color: '#fff', borderColor: '#334155' }}
                   onClick={() => setPrintSlipList([])}
+                  title="Close"
+                  aria-label="Close"
                 >
-                  <X size={14} /> Close
+                  <X size={15} />
                 </button>
               </div>
             </div>
@@ -655,7 +737,9 @@ export default function ThirteenthMonthModule({ sites }) {
                     <div
                       className={printSlipList.length === 1 ? undefined : 'thirteenth-print-grid'}
                     >
-                      {chunk.map((emp) => (
+                      {chunk.map((emp) => {
+                        const monthlyList = getMonthlyBreakdown(emp);
+                        return (
                         <div key={emp.employee_id} className="thirteenth-slip-card">
                           <div
                             style={{
@@ -677,7 +761,7 @@ export default function ThirteenthMonthModule({ sites }) {
                             </div>
                             <div style={{ textAlign: 'right', fontSize: 9, color: '#475569' }}>
                               <div>{new Date().toLocaleDateString('en-PH')}</div>
-                              <div>{(emp.batches || []).length} batch(es)</div>
+                              <div>{monthlyList.length} month(s)</div>
                             </div>
                           </div>
 
@@ -696,36 +780,29 @@ export default function ThirteenthMonthModule({ sites }) {
                               borderBottom: '1px dashed #cbd5e1',
                               padding: '5px 0',
                               marginBottom: 6,
-                              maxHeight: 92,
-                              overflow: 'hidden',
                             }}
                           >
-                            {(emp.batches || []).length === 0 ? (
-                              <div style={{ color: '#94a3b8', fontSize: 9.5 }}>No cutoff batches</div>
+                            {monthlyList.length === 0 ? (
+                              <div style={{ color: '#94a3b8', fontSize: 9.5 }}>No monthly salary recorded</div>
                             ) : (
-                              emp.batches.slice(0, 5).map((b, i) => (
+                              monthlyList.map((m) => (
                                 <div
-                                  key={`${b.period_id}-${i}`}
+                                  key={m.month}
                                   style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
                                     fontSize: 9.5,
-                                    padding: '1px 0',
+                                    padding: '1.5px 0',
                                   }}
                                 >
-                                  <span style={{ color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '65%' }}>
-                                    {b.period_covered}
+                                  <span style={{ color: '#334155', fontWeight: 700 }}>
+                                    {m.label} {year}
                                   </span>
                                   <span className="mono" style={{ fontWeight: 600 }}>
-                                    ₱{fmt(b.net_pay)}
+                                    ₱{fmt(m.total)}
                                   </span>
                                 </div>
                               ))
-                            )}
-                            {(emp.batches || []).length > 5 && (
-                              <div style={{ fontSize: 8.5, color: '#64748b', fontStyle: 'italic' }}>
-                                + {emp.batches.length - 5} more batch(es)...
-                              </div>
                             )}
                           </div>
 
@@ -766,7 +843,8 @@ export default function ThirteenthMonthModule({ sites }) {
                             </div>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 );
