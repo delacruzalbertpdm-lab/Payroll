@@ -801,8 +801,10 @@ export default function App() {
                 <DashboardView
                   sites={sites}
                   employees={employees}
+                  periods={periods}
                   records={records}
                   holidays={holidays}
+                  benefitConfig={benefitConfig}
                   activePeriod={activePeriod}
                   summary={financeSummary}
                   userRole={userRole}
