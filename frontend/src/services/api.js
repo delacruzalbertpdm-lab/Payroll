@@ -1394,3 +1394,38 @@ export async function applyPeriodLeavesApi(periodId) {
     return { ok: true, updated_count: updatedCount, matched_employees: Object.keys(empHrs).length, records: store.records.filter((r) => Number(r.period_id) === Number(periodId)) };
   }
 }
+
+export async function fetchBackupRestoreApi() {
+  return await apiJsonOrThrow('/backup-restore/', { method: 'GET' });
+}
+
+export async function backupRestoreActionApi(payload) {
+  return await apiJsonOrThrow('/backup-restore/action/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function downloadDatabaseBackupApi() {
+  const res = await fetch(`${API_BASE}/backup-restore/download/`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match ? match[1] : `gf_fabian_payroll_db_backup_${new Date().toISOString().slice(0, 10)}.json`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}

@@ -1,7 +1,9 @@
+import io
 import json
 from decimal import Decimal
-from datetime import datetime
-from django.http import JsonResponse
+from datetime import datetime, timedelta
+from django.core.management import call_command
+from django.http import JsonResponse, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils import timezone
 from .models import (
@@ -189,10 +191,10 @@ def bootstrap_view(request):
     from .seed import ensure_default_holidays
     seed_initial_data(force=False)
     ensure_default_holidays()
-    sites = [serialize_site(s) for s in Site.objects.all()]
+    sites = [serialize_site(s) for s in Site.objects.filter(is_deleted=False)]
     cfg = serialize_benefit_config(BenefitConfig.get_solo())
-    employees = [serialize_employee(e) for e in Employee.objects.select_related('site').all()]
-    periods = [serialize_period(p) for p in PayrollPeriod.objects.all()]
+    employees = [serialize_employee(e) for e in Employee.objects.filter(is_deleted=False).select_related('site')]
+    periods = [serialize_period(p) for p in PayrollPeriod.objects.filter(is_deleted=False)]
     holidays = [
         {
             'id': h.id,
@@ -201,7 +203,7 @@ def bootstrap_view(request):
             'holiday_type': h.holiday_type,
             'auto_apply': h.auto_apply,
         }
-        for h in Holiday.objects.all()
+        for h in Holiday.objects.filter(is_deleted=False)
     ]
     active_period_id = periods[0]['id'] if periods else None
 
@@ -219,7 +221,7 @@ def bootstrap_view(request):
 @csrf_exempt
 def sites_view(request, site_id=None):
     if request.method == 'GET':
-        return JsonResponse({'sites': [serialize_site(s) for s in Site.objects.all()]})
+        return JsonResponse({'sites': [serialize_site(s) for s in Site.objects.filter(is_deleted=False)]})
 
     if request.method == 'POST':
         data = json.loads(request.body)
@@ -288,12 +290,15 @@ def sites_view(request, site_id=None):
             return JsonResponse({'error': 'Site not found'}, status=404)
 
         site_name = f'{site.code} {site.name}'
-        site.delete()
+        site.is_deleted = True
+        site.deleted_at = timezone.now()
+        site.deleted_by = request.user.username if request.user.is_authenticated else 'system'
+        site.save()
 
         create_audit_log(
             request,
-            'Deleted Site',
-            f'Deleted site: {site_name}'
+            'Archived Site',
+            f'Moved site to Backup & Restore: {site_name}'
         )
 
         return JsonResponse({'deleted': True})
@@ -307,7 +312,7 @@ def employees_view(request, emp_id=None):
         return JsonResponse({
             'employees': [
                 serialize_employee(e)
-                for e in Employee.objects.select_related('site').all()
+                for e in Employee.objects.filter(is_deleted=False).select_related('site')
             ]
         })
 
@@ -429,12 +434,15 @@ def employees_view(request, emp_id=None):
             return JsonResponse({'error': 'Employee not found'}, status=404)
 
         employee_name = emp.full_name
-        emp.delete()
+        emp.is_deleted = True
+        emp.deleted_at = timezone.now()
+        emp.deleted_by = request.user.username if request.user.is_authenticated else 'system'
+        emp.save()
 
         create_audit_log(
             request,
-            'Deleted Employee',
-            f'Deleted employee: {employee_name}'
+            'Archived Employee',
+            f'Moved employee to Backup & Restore: {employee_name}'
         )
 
         return JsonResponse({'deleted': True})
@@ -494,7 +502,7 @@ def benefits_view(request):
 @csrf_exempt
 def periods_view(request, period_id=None):
     if request.method == 'GET':
-        return JsonResponse({'periods': [serialize_period(p) for p in PayrollPeriod.objects.all()]})
+        return JsonResponse({'periods': [serialize_period(p) for p in PayrollPeriod.objects.filter(is_deleted=False)]})
 
     if request.method == 'POST':
         data = json.loads(request.body)
@@ -601,11 +609,14 @@ def periods_view(request, period_id=None):
     if period_id is not None and request.method == 'DELETE':
         period = PayrollPeriod.objects.get(pk=period_id)
         label = period.period_covered
-        period.delete()
+        period.is_deleted = True
+        period.deleted_at = timezone.now()
+        period.deleted_by = request.user.username if request.user.is_authenticated else 'system'
+        period.save()
         create_audit_log(
             request,
-            'Deleted Payroll Period',
-            f'Deleted payroll cutoff batch: {label}'
+            'Archived Payroll Period',
+            f'Moved cutoff batch to Backup & Restore: {label}'
         )
         return JsonResponse({'deleted': True})
 
@@ -613,8 +624,8 @@ def periods_view(request, period_id=None):
 
 
 def build_summary_for_period(period):
-    records = list(PayrollRecord.objects.filter(period=period).select_related('site', 'employee'))
-    sites = list(Site.objects.all())
+    records = list(PayrollRecord.objects.filter(period=period, is_deleted=False).select_related('site', 'employee'))
+    sites = list(Site.objects.filter(is_deleted=False))
 
     def summarize_by_method(method):
         rows = []
@@ -758,7 +769,7 @@ def payroll_detail_view(request, period_id):
         _sync_approved_leaves_for_period(period)
     records = [
         serialize_record(r)
-        for r in PayrollRecord.objects.filter(period=period).select_related('site', 'employee', 'period')
+        for r in PayrollRecord.objects.filter(period=period, is_deleted=False).select_related('site', 'employee', 'period')
     ]
     summary = build_summary_for_period(period)
     return JsonResponse({
@@ -887,12 +898,15 @@ def records_view(request, record_id=None):
         employee_name = rec.employee.full_name
         period_id = rec.period_id
 
-        rec.delete()
+        rec.is_deleted = True
+        rec.deleted_at = timezone.now()
+        rec.deleted_by = request.user.username if request.user.is_authenticated else 'system'
+        rec.save()
 
         create_audit_log(
             request,
-            'Deleted Payroll Record',
-            f'Deleted payroll record for {employee_name} - Period ID: {period_id}'
+            'Archived Payroll Record',
+            f'Moved payroll record for {employee_name} (Period ID: {period_id}) to Backup & Restore'
         )
 
         return JsonResponse({'deleted': True})
@@ -916,7 +930,7 @@ def holidays_view(request, holiday_id=None):
                 'holiday_type': h.holiday_type,
                 'auto_apply': h.auto_apply,
             }
-            for h in Holiday.objects.all()
+            for h in Holiday.objects.filter(is_deleted=False)
         ]
         return JsonResponse({'holidays': items})
 
@@ -930,6 +944,9 @@ def holidays_view(request, holiday_id=None):
                 'name': data.get('name', 'Holiday').strip(),
                 'holiday_type': data.get('holiday_type', 'REGULAR'),
                 'auto_apply': bool(data.get('auto_apply', True)),
+                'is_deleted': False,
+                'deleted_at': None,
+                'deleted_by': '',
             }
         )
 
@@ -957,12 +974,15 @@ def holidays_view(request, holiday_id=None):
         if holiday:
             holiday_name = holiday.name
             holiday_date = holiday.date
-            holiday.delete()
+            holiday.is_deleted = True
+            holiday.deleted_at = timezone.now()
+            holiday.deleted_by = request.user.username if request.user.is_authenticated else 'system'
+            holiday.save()
 
             create_audit_log(
                 request,
-                'Deleted Holiday',
-                f'Deleted holiday: {holiday_name} - {holiday_date}'
+                'Archived Holiday',
+                f'Moved holiday to Backup & Restore: {holiday_name} - {holiday_date}'
             )
 
         return JsonResponse({'deleted': True})
@@ -1246,6 +1266,10 @@ def users_view(request, user_id=None):
 
     if request.method == 'GET':
         users = User.objects.select_related('profile').all().order_by('username')
+        visible_users = [
+            u for u in users
+            if not (hasattr(u, 'profile') and u.profile.is_deleted)
+        ]
         return JsonResponse({
             'users': [
                 {
@@ -1256,7 +1280,7 @@ def users_view(request, user_id=None):
                     'date_joined': u.date_joined.isoformat() if u.date_joined else '',
                     'last_login': u.last_login.isoformat() if u.last_login else '',
                 }
-                for u in users
+                for u in visible_users
             ]
         })
 
@@ -1352,8 +1376,14 @@ def users_view(request, user_id=None):
         if target.id == request.user.id:
             return JsonResponse({'error': 'You cannot delete your own active admin account.'}, status=400)
         uname = target.username
-        target.delete()
-        create_audit_log(request, 'Deleted Account', f'Deleted account: {uname}')
+        profile, _ = UserProfile.objects.get_or_create(user=target, defaults={'role': 'HR_STAFF'})
+        profile.is_deleted = True
+        profile.deleted_at = timezone.now()
+        profile.deleted_by = request.user.username if request.user.is_authenticated else 'admin'
+        profile.save()
+        target.is_active = False
+        target.save()
+        create_audit_log(request, 'Archived Account', f'Moved account to Backup & Restore: {uname}')
         return JsonResponse({'deleted': True})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
@@ -1369,7 +1399,7 @@ def thirteenth_month_view(request):
     except (TypeError, ValueError):
         year = 2026
 
-    periods = list(PayrollPeriod.objects.all())
+    periods = list(PayrollPeriod.objects.filter(is_deleted=False))
     year_periods = []
     period_month_map = {}
 
@@ -1386,14 +1416,14 @@ def thirteenth_month_view(request):
             period_month_map[p.id] = p_month
 
     records = list(
-        PayrollRecord.objects.filter(period__in=year_periods)
+        PayrollRecord.objects.filter(period__in=year_periods, is_deleted=False)
         .select_related('employee', 'site', 'period')
     )
     emp_records_map = {}
     for r in records:
         emp_records_map.setdefault(r.employee_id, []).append(r)
 
-    employees = list(Employee.objects.select_related('site').all())
+    employees = list(Employee.objects.filter(is_deleted=False).select_related('site'))
     rows = []
     for emp in employees:
         emp_recs = emp_records_map.get(emp.id, [])
@@ -1503,6 +1533,7 @@ def _compute_employee_leave_used(employee_id, leave_type_id, year):
         employee_id=employee_id,
         leave_type_id=leave_type_id,
         status='APPROVED',
+        is_deleted=False,
         start_date__year=year,
     )
     return sum((to_dec(r.hours) for r in approved), Decimal('0.00'))
@@ -1512,7 +1543,7 @@ def _compute_employee_leave_used(employee_id, leave_type_id, year):
 def leave_types_view(request, type_id=None):
     _ensure_default_leave_types()
     if request.method == 'GET':
-        items = LeaveType.objects.filter(is_active=True)
+        items = LeaveType.objects.filter(is_active=True, is_deleted=False)
         return JsonResponse({'leave_types': [_serialize_leave_type(lt) for lt in items]})
 
     role = _get_role(request.user)
@@ -1561,8 +1592,11 @@ def leave_types_view(request, type_id=None):
     if request.method == 'DELETE':
         code = lt.code
         lt.is_active = False
+        lt.is_deleted = True
+        lt.deleted_at = timezone.now()
+        lt.deleted_by = request.user.username if request.user.is_authenticated else 'admin'
         lt.save()
-        create_audit_log(request, 'LEAVE_TYPE_DELETED', f'Deactivated leave type {code}')
+        create_audit_log(request, 'Archived Leave Type', f'Moved leave type to Backup & Restore: {code}')
         return JsonResponse({'ok': True})
 
     return JsonResponse({'error': 'Method not allowed'}, status=405)
@@ -1577,18 +1611,18 @@ def leave_requests_view(request):
         except (TypeError, ValueError):
             year = datetime.now().year
 
-        leave_types = list(LeaveType.objects.filter(is_active=True))
-        requests_qs = LeaveRequest.objects.select_related(
+        leave_types = list(LeaveType.objects.filter(is_active=True, is_deleted=False))
+        requests_qs = LeaveRequest.objects.filter(is_deleted=False).select_related(
             'employee', 'employee__site', 'leave_type', 'created_by', 'approved_by'
-        ).all()
+        )
 
-        approved_qs = LeaveRequest.objects.filter(status='APPROVED', start_date__year=year)
+        approved_qs = LeaveRequest.objects.filter(status='APPROVED', is_deleted=False, start_date__year=year)
         used_map = {}
         for lr in approved_qs:
             key = (lr.employee_id, lr.leave_type_id)
             used_map[key] = used_map.get(key, Decimal('0.00')) + to_dec(lr.hours)
 
-        employees = Employee.objects.filter(is_active=True).select_related('site').order_by('full_name')
+        employees = Employee.objects.filter(is_active=True, is_deleted=False).select_related('site').order_by('full_name')
         balances = []
         for emp in employees:
             type_balances = []
@@ -1695,10 +1729,13 @@ def leave_request_action_view(request, leave_id):
             return JsonResponse({'error': 'Only Admin can delete processed leaves.'}, status=403)
         desc = f'{lr.employee.full_name} {lr.leave_type.code} ({lr.hours}h)'
         lr_start, lr_end = lr.start_date, lr.end_date
-        lr.delete()
-        for p in PayrollPeriod.objects.filter(status='OPEN', start_date__lte=lr_end, end_date__gte=lr_start):
+        lr.is_deleted = True
+        lr.deleted_at = timezone.now()
+        lr.deleted_by = request.user.username if request.user.is_authenticated else 'system'
+        lr.save()
+        for p in PayrollPeriod.objects.filter(status='OPEN', is_deleted=False, start_date__lte=lr_end, end_date__gte=lr_start):
             _sync_approved_leaves_for_period(p)
-        create_audit_log(request, 'LEAVE_DELETED', f'Deleted leave request: {desc}')
+        create_audit_log(request, 'Archived Leave Request', f'Moved leave request to Backup & Restore: {desc}')
         return JsonResponse({'ok': True})
 
     if request.method != 'POST':
@@ -1770,10 +1807,256 @@ def apply_leaves_view(request, period_id):
         f'Applied approved paid leaves to batch {period.period_covered}: {updated_count} record(s) updated'
     )
 
-    refreshed = PayrollRecord.objects.filter(period=period).select_related('employee', 'site', 'period')
+    refreshed = PayrollRecord.objects.filter(period=period, is_deleted=False).select_related('employee', 'site', 'period')
     return JsonResponse({
         'ok': True,
         'updated_count': updated_count,
         'matched_employees': matched_employees,
         'records': [serialize_record(r) for r in refreshed],
     })
+
+
+# ============================================================
+# Backup & Restore (30-Day Retention Archive)
+# ============================================================
+RETENTION_DAYS = 30
+
+
+def _purge_expired_archives():
+    cutoff = timezone.now() - timedelta(days=RETENTION_DAYS)
+    purged = 0
+    for model_cls in (PayrollRecord, LeaveRequest, LeaveType, Holiday, PayrollPeriod, Employee, Site):
+        qs = model_cls.objects.filter(is_deleted=True, deleted_at__lte=cutoff)
+        cnt = qs.count()
+        if cnt:
+            qs.delete()
+            purged += cnt
+    expired_profiles = UserProfile.objects.filter(is_deleted=True, deleted_at__lte=cutoff).select_related('user')
+    for prof in expired_profiles:
+        u = prof.user
+        prof.delete()
+        if u:
+            u.delete()
+        purged += 1
+    return purged
+
+
+def _days_remaining(deleted_at):
+    if not deleted_at:
+        return RETENTION_DAYS
+    elapsed = (timezone.now() - deleted_at).days
+    return max(0, RETENTION_DAYS - elapsed)
+
+
+@csrf_exempt
+def backup_restore_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'GET required'}, status=405)
+
+    role = _get_role(request.user)
+    if role != 'ADMIN':
+        return JsonResponse({'error': 'Admin access only.'}, status=403)
+
+    purged_count = _purge_expired_archives()
+    items = []
+
+    for s in Site.objects.filter(is_deleted=True):
+        items.append({
+            'model_type': 'site',
+            'module_label': 'Project Site',
+            'id': s.id,
+            'title': f'{s.code} {s.name}',
+            'subtitle': s.location or s.project_in_charge or 'Construction Site',
+            'deleted_at': s.deleted_at.isoformat() if s.deleted_at else '',
+            'deleted_by': s.deleted_by,
+            'days_remaining': _days_remaining(s.deleted_at),
+        })
+
+    for e in Employee.objects.filter(is_deleted=True).select_related('site'):
+        items.append({
+            'model_type': 'employee',
+            'module_label': 'Employee',
+            'id': e.id,
+            'title': e.full_name,
+            'subtitle': f'{e.role} • {e.site.code if e.site else "Unassigned"} • ₱{to_float(e.daily_rate)}/day',
+            'deleted_at': e.deleted_at.isoformat() if e.deleted_at else '',
+            'deleted_by': e.deleted_by,
+            'days_remaining': _days_remaining(e.deleted_at),
+        })
+
+    for p in PayrollPeriod.objects.filter(is_deleted=True):
+        items.append({
+            'model_type': 'period',
+            'module_label': 'Cutoff Batch',
+            'id': p.id,
+            'title': p.period_covered,
+            'subtitle': f'Status: {p.status} • {p.start_date or ""} to {p.end_date or ""}',
+            'deleted_at': p.deleted_at.isoformat() if p.deleted_at else '',
+            'deleted_by': p.deleted_by,
+            'days_remaining': _days_remaining(p.deleted_at),
+        })
+
+    for r in PayrollRecord.objects.filter(is_deleted=True).select_related('employee', 'site', 'period'):
+        items.append({
+            'model_type': 'record',
+            'module_label': 'Payroll Entry',
+            'id': r.id,
+            'title': r.employee.full_name if r.employee else f'Record #{r.id}',
+            'subtitle': f'{r.site.code if r.site else ""} • {r.period.period_covered if r.period else ""} • Net ₱{to_float(r.net_pay)}',
+            'deleted_at': r.deleted_at.isoformat() if r.deleted_at else '',
+            'deleted_by': r.deleted_by,
+            'days_remaining': _days_remaining(r.deleted_at),
+        })
+
+    for h in Holiday.objects.filter(is_deleted=True):
+        items.append({
+            'model_type': 'holiday',
+            'module_label': 'Holiday',
+            'id': h.id,
+            'title': h.name,
+            'subtitle': f'{h.date.isoformat()} • {h.holiday_type}',
+            'deleted_at': h.deleted_at.isoformat() if h.deleted_at else '',
+            'deleted_by': h.deleted_by,
+            'days_remaining': _days_remaining(h.deleted_at),
+        })
+
+    for lt in LeaveType.objects.filter(is_deleted=True):
+        items.append({
+            'model_type': 'leave_type',
+            'module_label': 'Leave Type',
+            'id': lt.id,
+            'title': f'{lt.code} - {lt.name}',
+            'subtitle': f'Limit: {to_float(lt.annual_limit_hours)}h/yr • {"Paid" if lt.is_paid else "Unpaid"}',
+            'deleted_at': lt.deleted_at.isoformat() if lt.deleted_at else '',
+            'deleted_by': lt.deleted_by,
+            'days_remaining': _days_remaining(lt.deleted_at),
+        })
+
+    for lr in LeaveRequest.objects.filter(is_deleted=True).select_related('employee', 'leave_type'):
+        items.append({
+            'model_type': 'leave_request',
+            'module_label': 'Leave Request',
+            'id': lr.id,
+            'title': f'{lr.employee.full_name if lr.employee else ""} ({lr.leave_type.code if lr.leave_type else ""})',
+            'subtitle': f'{lr.start_date} to {lr.end_date} • {to_float(lr.hours)}h • {lr.status}',
+            'deleted_at': lr.deleted_at.isoformat() if lr.deleted_at else '',
+            'deleted_by': lr.deleted_by,
+            'days_remaining': _days_remaining(lr.deleted_at),
+        })
+
+    for prof in UserProfile.objects.filter(is_deleted=True).select_related('user'):
+        items.append({
+            'model_type': 'user',
+            'module_label': 'Staff Account',
+            'id': prof.user_id,
+            'title': prof.user.username if prof.user else f'User #{prof.user_id}',
+            'subtitle': f'Role: {prof.role}',
+            'deleted_at': prof.deleted_at.isoformat() if prof.deleted_at else '',
+            'deleted_by': prof.deleted_by,
+            'days_remaining': _days_remaining(prof.deleted_at),
+        })
+
+    items.sort(key=lambda x: x['deleted_at'] or '', reverse=True)
+    return JsonResponse({
+        'retention_days': RETENTION_DAYS,
+        'purged_expired': purged_count,
+        'items': items,
+    })
+
+
+@csrf_exempt
+def backup_restore_action_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required'}, status=405)
+
+    role = _get_role(request.user)
+    if role != 'ADMIN':
+        return JsonResponse({'error': 'Admin access only.'}, status=403)
+
+    data = json.loads(request.body or '{}')
+    action = (data.get('action') or '').lower()
+    model_type = data.get('model_type')
+    item_id = data.get('id')
+
+    if action not in ('restore', 'purge') or not model_type or not item_id:
+        return JsonResponse({'error': 'action, model_type, and id are required.'}, status=400)
+
+    model_map = {
+        'site': Site,
+        'employee': Employee,
+        'period': PayrollPeriod,
+        'record': PayrollRecord,
+        'holiday': Holiday,
+        'leave_type': LeaveType,
+        'leave_request': LeaveRequest,
+    }
+
+    if model_type == 'user':
+        prof = UserProfile.objects.filter(user_id=item_id, is_deleted=True).select_related('user').first()
+        if not prof:
+            return JsonResponse({'error': 'Archived account not found.'}, status=404)
+        uname = prof.user.username if prof.user else str(item_id)
+        if action == 'restore':
+            prof.is_deleted = False
+            prof.deleted_at = None
+            prof.deleted_by = ''
+            prof.save()
+            if prof.user:
+                prof.user.is_active = True
+                prof.user.save()
+            create_audit_log(request, 'Restored Account', f'Restored account from Backup & Restore: {uname}')
+        else:
+            u = prof.user
+            prof.delete()
+            if u:
+                u.delete()
+            create_audit_log(request, 'Permanently Deleted Account', f'Permanently deleted account: {uname}')
+        return JsonResponse({'ok': True})
+
+    model_cls = model_map.get(model_type)
+    if not model_cls:
+        return JsonResponse({'error': 'Invalid model_type.'}, status=400)
+
+    obj = model_cls.objects.filter(pk=item_id, is_deleted=True).first()
+    if not obj:
+        return JsonResponse({'error': 'Archived item not found.'}, status=404)
+
+    label = str(obj)
+    if action == 'restore':
+        obj.is_deleted = False
+        obj.deleted_at = None
+        obj.deleted_by = ''
+        if model_type == 'leave_type':
+            obj.is_active = True
+        obj.save()
+        create_audit_log(request, 'Restored from Backup', f'Restored {model_type}: {label}')
+    else:
+        obj.delete()
+        create_audit_log(request, 'Permanently Deleted', f'Permanently deleted {model_type}: {label}')
+
+    return JsonResponse({'ok': True})
+
+
+@csrf_exempt
+def download_database_backup_view(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'GET required'}, status=405)
+
+    role = _get_role(request.user)
+    if role != 'ADMIN':
+        return JsonResponse({'error': 'Admin access only.'}, status=403)
+
+    buf = io.StringIO()
+    call_command('dumpdata', 'api', 'auth.user', indent=2, stdout=buf)
+    timestamp = timezone.now().strftime('%Y-%m-%d_%H%M')
+    filename = f'gf_fabian_payroll_db_backup_{timestamp}.json'
+
+    create_audit_log(
+        request,
+        'Downloaded Full Database Backup',
+        f'Exported full database backup: {filename}'
+    )
+
+    response = HttpResponse(buf.getvalue(), content_type='application/json; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response

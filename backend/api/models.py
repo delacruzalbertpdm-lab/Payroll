@@ -9,6 +9,9 @@ class Site(models.Model):
     project_in_charge = models.CharField(max_length=150, blank=True, default='')
     location = models.CharField(max_length=200, blank=True, default='')
     is_active = models.BooleanField(default=True)
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -80,6 +83,9 @@ class Employee(models.Model):
     hdmf_cl = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
 
     is_active = models.BooleanField(default=True)
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -100,6 +106,9 @@ class Holiday(models.Model):
     name = models.CharField(max_length=150)
     holiday_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='REGULAR')
     auto_apply = models.BooleanField(default=True)
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -125,6 +134,9 @@ class PayrollPeriod(models.Model):
         default='NOTE: HINDI NI-DISBURSE, PAPALITAN NI BOSS SAKIN NG CHEQUE ENCASHMENT EVERY LAST WEEK OF THE MONTH'
     )
     prepared_by = models.CharField(max_length=150, blank=True, default='Payroll Officer')
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -216,6 +228,9 @@ class PayrollRecord(models.Model):
     net_pay = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     is_signed = models.BooleanField(default=True)
     remarks = models.CharField(max_length=255, blank=True, default='')
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
 
     class Meta:
         ordering = ['id']
@@ -304,6 +319,9 @@ class UserProfile(models.Model):
         choices=ROLE_CHOICES,
         default='HR_STAFF'
     )
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
 
     def __str__(self):
         return f"{self.user.username} - {self.role}"
@@ -333,6 +351,9 @@ class LeaveType(models.Model):
     annual_limit_hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('40.00'))
     is_paid = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -363,6 +384,9 @@ class LeaveRequest(models.Model):
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_leaves'
     )
     approved_at = models.DateTimeField(null=True, blank=True)
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.CharField(max_length=150, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

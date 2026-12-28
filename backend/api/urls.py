@@ -30,5 +30,8 @@ urlpatterns = [
     path('leaves/', views.leave_requests_view, name='leave-requests'),
     path('leaves/<int:leave_id>/action/', views.leave_request_action_view, name='leave-request-action'),
     path('periods/<int:period_id>/apply-leaves/', views.apply_leaves_view, name='apply-leaves'),
+    path('backup-restore/', views.backup_restore_view, name='backup-restore'),
+    path('backup-restore/action/', views.backup_restore_action_view, name='backup-restore-action'),
+    path('backup-restore/download/', views.download_database_backup_view, name='backup-restore-download'),
 ]
 

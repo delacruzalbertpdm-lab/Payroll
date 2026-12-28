@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   CalendarCheck2,
+  ArchiveRestore,
 } from 'lucide-react';
 
 import {
@@ -64,6 +65,7 @@ import StaffAccountsModule from './components/StaffAccountsModule';
 import PayrollBatchesModule from './components/PayrollBatchesModule';
 import ThirteenthMonthModule from './components/ThirteenthMonthModule';
 import LeaveModule from './components/LeaveModule';
+import BackupRestoreModule from './components/BackupRestoreModule';
 import ConfirmModal from './components/ConfirmModal';
 import DashboardView from './components/DashboardView';
 import Login from './components/Login';
@@ -207,20 +209,72 @@ export default function App() {
   );
 
   // Auth Handlers
+  const AUTH_SYNC_KEY = 'gf_fabian_auth_event';
+
+  const forceLocalLogout = (reason = 'You were logged out in another tab.') => {
+    setIsAuthenticated(false);
+    setUserRole('HR_STAFF');
+    setLogoutReason(typeof reason === 'string' ? reason : '');
+  };
+
   const handleLogin = async (username, password) => {
     const res = await loginApi(username, password);
     setLogoutReason('');
     setUserRole(res.role || 'HR_STAFF');
     setIsAuthenticated(true);
+    localStorage.setItem(AUTH_SYNC_KEY, JSON.stringify({ type: 'LOGIN', ts: Date.now() }));
     await loadData();
   };
 
   const handleLogout = async (reason = '') => {
-    await logoutApi();
-    setIsAuthenticated(false);
-    setUserRole('HR_STAFF');
-    setLogoutReason(typeof reason === 'string' ? reason : '');
+    const msg = typeof reason === 'string' ? reason : '';
+    try {
+      await logoutApi();
+    } finally {
+      localStorage.setItem(AUTH_SYNC_KEY, JSON.stringify({ type: 'LOGOUT', ts: Date.now(), reason: msg }));
+      forceLocalLogout(msg);
+    }
   };
+
+  // Cross-tab logout sync & backend session re-verification on focus / module switch
+  useEffect(() => {
+    const verifySession = async () => {
+      if (!isAuthenticated) return;
+      try {
+        const auth = await checkAuthApi();
+        if (!auth?.authenticated) {
+          forceLocalLogout('Session ended. Please log in again.');
+        }
+      } catch {
+        // ignore transient network glitches
+      }
+    };
+
+    const handleStorageSync = (e) => {
+      if (e.key !== AUTH_SYNC_KEY || !e.newValue) return;
+      try {
+        const payload = JSON.parse(e.newValue);
+        if (payload.type === 'LOGOUT' && isAuthenticated) {
+          forceLocalLogout(payload.reason || 'Logged out from another tab.');
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    const handleWindowFocus = () => {
+      verifySession();
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+    window.addEventListener('focus', handleWindowFocus);
+    verifySession();
+
+    return () => {
+      window.removeEventListener('storage', handleStorageSync);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [isAuthenticated, activeTab]);
 
   // Auto-logout after 5 minutes of inactivity
   useEffect(() => {
@@ -602,6 +656,16 @@ export default function App() {
                     {!sidebarCollapsed && <span>Audit Log</span>}
                   </span>
                 </button>
+                <button
+                  className={`nav-btn ${activeTab === 'backup' ? 'active' : ''}`}
+                  title="Backup & Restore"
+                  onClick={() => setActiveTab('backup')}
+                >
+                  <span className="nav-btn-left">
+                    <ArchiveRestore size={17} />
+                    {!sidebarCollapsed && <span>Backup &amp; Restore</span>}
+                  </span>
+                </button>
               </div>
             )}
           </>
@@ -927,6 +991,9 @@ export default function App() {
 
               {activeTab === 'staff' && userRole === 'ADMIN' && <StaffAccountsModule />}
               {activeTab === 'audit' && userRole === 'ADMIN' && <AuditLogModule />}
+              {activeTab === 'backup' && userRole === 'ADMIN' && (
+                <BackupRestoreModule onRestored={() => loadData(selectedPeriodId)} />
+              )}
             </>
           )}
         </main>

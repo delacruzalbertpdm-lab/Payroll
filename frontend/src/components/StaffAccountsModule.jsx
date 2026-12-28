@@ -39,7 +39,7 @@ export default function StaffAccountsModule() {
   const [resetTarget, setResetTarget] = useState(null);
   const [resetPw, setResetPw] = useState({ password: '', confirm_password: '' });
   const [resetError, setResetError] = useState('');
-  const [confirmUser, setConfirmUser] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null);
 
   const loadUsers = async () => {
     try {
@@ -89,31 +89,43 @@ export default function StaffAccountsModule() {
     }
   };
 
-  const handleToggleActive = async (user) => {
-    try {
-      setError('');
-      await updateUserAccountApi(user.id, { is_active: !user.is_active });
-      await loadUsers();
-    } catch (err) {
-      setError(err.message || 'Failed to update status.');
-    }
+  const handleToggleActive = (user) => {
+    const deactivating = Boolean(user.is_active);
+    setConfirmAction({
+      title: deactivating ? 'Deactivate Account' : 'Activate Account',
+      message: deactivating
+        ? `Deactivate account "${user.username}"?`
+        : `Activate account "${user.username}"?`,
+      variant: deactivating ? 'warning' : 'warning',
+      onConfirm: async () => {
+        setConfirmAction(null);
+        try {
+          setError('');
+          await updateUserAccountApi(user.id, { is_active: !user.is_active });
+          await loadUsers();
+        } catch (err) {
+          setError(err.message || 'Failed to update status.');
+        }
+      },
+    });
   };
 
   const handleDelete = (user) => {
-    setConfirmUser(user);
-  };
-
-  const confirmDeleteUser = async () => {
-    if (!confirmUser) return;
-    const target = confirmUser;
-    setConfirmUser(null);
-    try {
-      setError('');
-      await deleteUserAccountApi(target.id);
-      await loadUsers();
-    } catch (err) {
-      setError(err.message || 'Failed to delete account.');
-    }
+    setConfirmAction({
+      title: 'Delete Account',
+      message: `Delete account "${user.username}"?`,
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmAction(null);
+        try {
+          setError('');
+          await deleteUserAccountApi(user.id);
+          await loadUsers();
+        } catch (err) {
+          setError(err.message || 'Failed to delete account.');
+        }
+      },
+    });
   };
 
   const handleResetPassword = async (e) => {
@@ -499,12 +511,12 @@ export default function StaffAccountsModule() {
         </div>
       )}
       <ConfirmModal
-        open={Boolean(confirmUser)}
-        title="Delete Account"
-        message={`Delete account "${confirmUser?.username || ''}"?`}
-        variant="danger"
-        onConfirm={confirmDeleteUser}
-        onCancel={() => setConfirmUser(null)}
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title}
+        message={confirmAction?.message}
+        variant={confirmAction?.variant}
+        onConfirm={confirmAction?.onConfirm}
+        onCancel={() => setConfirmAction(null)}
       />
     </div>
   );
