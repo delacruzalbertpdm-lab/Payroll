@@ -23,6 +23,7 @@ import {
   PanelLeftOpen,
   CalendarCheck2,
   ArchiveRestore,
+  LogOut,
 } from 'lucide-react';
 
 import {
@@ -92,6 +93,7 @@ export default function App() {
   const [backendConnected, setBackendConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState('');
   const [userRole, setUserRole] = useState('HR_STAFF');
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [logoutReason, setLogoutReason] = useState('');
@@ -156,6 +158,7 @@ export default function App() {
       try {
         const auth = await checkAuthApi();
         if (auth.authenticated) {
+          setCurrentUser(auth.username || '');
           setUserRole(auth.role || 'HR_STAFF');
           setIsAuthenticated(true);
           await loadData();
@@ -213,6 +216,7 @@ export default function App() {
 
   const forceLocalLogout = (reason = 'You were logged out in another tab.') => {
     setIsAuthenticated(false);
+    setCurrentUser('');
     setUserRole('HR_STAFF');
     setLogoutReason(typeof reason === 'string' ? reason : '');
   };
@@ -220,6 +224,7 @@ export default function App() {
   const handleLogin = async (username, password) => {
     const res = await loginApi(username, password);
     setLogoutReason('');
+    setCurrentUser(res.username || username || '');
     setUserRole(res.role || 'HR_STAFF');
     setIsAuthenticated(true);
     localStorage.setItem(AUTH_SYNC_KEY, JSON.stringify({ type: 'LOGIN', ts: Date.now() }));
@@ -756,7 +761,7 @@ export default function App() {
               {openNavGroups.sites ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </button>
             {openNavGroups.sites && (
-              <div className="nav-list" style={{ paddingBottom: 20 }}>
+              <div className="nav-list" style={{ paddingBottom: 14 }}>
                 {sites.map((s) => (
                   <button
                     key={s.id}
@@ -784,6 +789,87 @@ export default function App() {
             )}
           </>
         )}
+
+        {/* Sidebar Bottom User Profile & Logout */}
+        <div
+          style={{
+            marginTop: 'auto',
+            padding: sidebarCollapsed ? '14px 10px' : '14px 14px',
+            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            background: 'rgba(255, 255, 255, 0.02)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: sidebarCollapsed ? 'center' : 'space-between',
+            gap: 10,
+          }}
+        >
+          {!sidebarCollapsed && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #8b5cf6 0%, #c084fc 100%)',
+                  color: '#fff',
+                  fontWeight: 800,
+                  fontSize: 13.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  textTransform: 'uppercase',
+                }}
+              >
+                {(currentUser || 'U').slice(0, 1)}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: '#f8fafc',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {currentUser || 'User'}
+                </div>
+                <div style={{ fontSize: 11, color: '#a78bfa', fontWeight: 600 }}>
+                  {userRole === 'ADMIN' ? 'Administrator' : 'HR Staff'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="sidebar-toggle-btn"
+            style={{
+              width: sidebarCollapsed ? 38 : 34,
+              height: sidebarCollapsed ? 38 : 34,
+              borderColor: 'rgba(244, 63, 94, 0.35)',
+              background: 'rgba(244, 63, 94, 0.14)',
+              color: '#fda4af',
+            }}
+            title={`Log Out (${currentUser || 'User'} • ${userRole === 'ADMIN' ? 'Administrator' : 'HR Staff'})`}
+            aria-label="Log Out"
+            onClick={() =>
+              askConfirm({
+                title: 'Log Out',
+                message: 'Are you sure you want to log out?',
+                variant: 'warning',
+                onConfirm: () => {
+                  closeConfirm();
+                  handleLogout();
+                },
+              })
+            }
+          >
+            <LogOut size={16} />
+          </button>
+        </div>
       </aside>
 
       {/* Main Content Area */}
@@ -833,23 +919,6 @@ export default function App() {
               onClick={handleRefreshData}
             >
               <RefreshCw size={13} /> Refresh
-            </button>
-
-            <button
-              className="btn btn-outline btn-sm"
-              onClick={() =>
-                askConfirm({
-                  title: 'Log Out',
-                  message: 'Are you sure you want to log out?',
-                  variant: 'warning',
-                  onConfirm: () => {
-                    closeConfirm();
-                    handleLogout();
-                  },
-                })
-              }
-            >
-              Logout
             </button>
           </div>
         </header>
