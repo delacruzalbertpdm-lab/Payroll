@@ -304,6 +304,9 @@ export function computeRecordFormulas(rec, cfg = INITIAL_BENEFIT_CONFIG) {
   const paid_holiday_days = num(rec.paid_holiday_days);
   const paid_holiday_amount = round2(daily_rate * paid_holiday_days);
 
+  const leave_hours = num(rec.leave_hours);
+  const leave_pay = round2(hourly * leave_hours);
+
   const sss_rate = num(rec.sss_rate);
   const gcash_charge = num(rec.gcash_charge);
 
@@ -318,6 +321,7 @@ export function computeRecordFormulas(rec, cfg = INITIAL_BENEFIT_CONFIG) {
       spec_holiday_amount +
       spec_holiday_ot_amount +
       paid_holiday_amount +
+      leave_pay +
       sss_rate +
       gcash_charge
   );
@@ -371,6 +375,8 @@ export function computeRecordFormulas(rec, cfg = INITIAL_BENEFIT_CONFIG) {
     is_night_shift,
     night_diff_hours,
     night_diff_amount,
+    leave_hours,
+    leave_pay,
     rest_day_days,
     rest_day_amount,
     rest_day_ot_hours,

@@ -3,9 +3,11 @@ from decimal import Decimal
 from datetime import datetime
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
+from django.utils import timezone
 from .models import (
     Site, BenefitConfig, Employee, PayrollPeriod,
-    PayrollRecord, Holiday, UserProfile, AuditLog
+    PayrollRecord, Holiday, UserProfile, AuditLog,
+    LeaveType, LeaveRequest
 )
 from .seed import seed_initial_data
 import json
@@ -153,6 +155,8 @@ def serialize_record(r):
         'spec_holiday_ot_amount': to_float(r.spec_holiday_ot_amount),
         'paid_holiday_days': to_float(r.paid_holiday_days),
         'paid_holiday_amount': to_float(r.paid_holiday_amount),
+        'leave_hours': to_float(r.leave_hours),
+        'leave_pay': to_float(r.leave_pay),
         'sss_rate': to_float(r.sss_rate),
         'gcash_charge': to_float(r.gcash_charge),
         'gross_pay': to_float(r.gross_pay),
@@ -701,8 +705,43 @@ def build_summary_for_period(period):
 
 
 @csrf_exempt
+def _sync_approved_leaves_for_period(period):
+    if not period or period.status == 'RELEASED' or not period.start_date or not period.end_date:
+        return 0, 0
+    approved_leaves = LeaveRequest.objects.filter(
+        status='APPROVED',
+        leave_type__is_paid=True,
+        start_date__lte=period.end_date,
+        end_date__gte=period.start_date,
+    ).select_related('leave_type', 'employee')
+
+    emp_leave_hours = {}
+    for lr in approved_leaves:
+        total_days = max(1, (lr.end_date - lr.start_date).days + 1)
+        overlap_start = max(lr.start_date, period.start_date)
+        overlap_end = min(lr.end_date, period.end_date)
+        overlap_days = max(0, (overlap_end - overlap_start).days + 1)
+        if overlap_days <= 0:
+            continue
+        applied_hrs = (to_dec(lr.hours) * Decimal(overlap_days) / Decimal(total_days)).quantize(Decimal('0.01'))
+        emp_leave_hours[lr.employee_id] = emp_leave_hours.get(lr.employee_id, Decimal('0.00')) + applied_hrs
+
+    records = PayrollRecord.objects.filter(period=period).select_related('employee', 'site', 'period')
+    updated_count = 0
+    for rec in records:
+        new_hrs = emp_leave_hours.get(rec.employee_id, Decimal('0.00'))
+        if rec.leave_hours != new_hrs:
+            rec.leave_hours = new_hrs
+            rec.save()
+            updated_count += 1
+
+    return updated_count, len(emp_leave_hours)
+
+
 def payroll_detail_view(request, period_id):
     period = PayrollPeriod.objects.get(pk=period_id)
+    if period.status == 'OPEN':
+        _sync_approved_leaves_for_period(period)
     records = [
         serialize_record(r)
         for r in PayrollRecord.objects.filter(period=period).select_related('site', 'employee', 'period')
@@ -1382,4 +1421,345 @@ def thirteenth_month_view(request):
         'year': year,
         'period_count': len(year_periods),
         'rows': rows,
+    })
+
+
+def _get_role(user):
+    if not user or not user.is_authenticated:
+        return None
+    if user.is_superuser:
+        return 'ADMIN'
+    profile = getattr(user, 'profile', None)
+    return profile.role if profile else 'HR_STAFF'
+
+
+def _ensure_default_leave_types():
+    if LeaveType.objects.exists():
+        return
+    defaults = [
+        ('Sick Leave', 'SL', Decimal('40.00'), True),
+        ('Vacation Leave', 'VL', Decimal('40.00'), True),
+        ('Emergency Leave', 'EL', Decimal('24.00'), True),
+        ('Leave Without Pay', 'LWOP', Decimal('0.00'), False),
+    ]
+    for name, code, limit_hrs, is_paid in defaults:
+        LeaveType.objects.create(
+            name=name,
+            code=code,
+            annual_limit_hours=limit_hrs,
+            is_paid=is_paid,
+        )
+
+
+def _serialize_leave_type(lt):
+    return {
+        'id': lt.id,
+        'name': lt.name,
+        'code': lt.code,
+        'annual_limit_hours': to_float(lt.annual_limit_hours),
+        'is_paid': lt.is_paid,
+        'is_active': lt.is_active,
+    }
+
+
+def _serialize_leave_request(lr):
+    return {
+        'id': lr.id,
+        'employee_id': lr.employee_id,
+        'employee_name': lr.employee.full_name,
+        'site_name': f"{lr.employee.site.code} {lr.employee.site.name}" if lr.employee.site else 'Unassigned',
+        'leave_type_id': lr.leave_type_id,
+        'leave_type_name': lr.leave_type.name,
+        'leave_type_code': lr.leave_type.code,
+        'is_paid': lr.leave_type.is_paid,
+        'start_date': lr.start_date.isoformat(),
+        'end_date': lr.end_date.isoformat(),
+        'hours': to_float(lr.hours),
+        'status': lr.status,
+        'reason': lr.reason,
+        'created_by': lr.created_by.username if lr.created_by else '',
+        'approved_by': lr.approved_by.username if lr.approved_by else '',
+        'approved_at': lr.approved_at.isoformat() if lr.approved_at else None,
+        'created_at': lr.created_at.isoformat(),
+    }
+
+
+def _compute_employee_leave_used(employee_id, leave_type_id, year):
+    approved = LeaveRequest.objects.filter(
+        employee_id=employee_id,
+        leave_type_id=leave_type_id,
+        status='APPROVED',
+        start_date__year=year,
+    )
+    return sum((to_dec(r.hours) for r in approved), Decimal('0.00'))
+
+
+@csrf_exempt
+def leave_types_view(request, type_id=None):
+    _ensure_default_leave_types()
+    if request.method == 'GET':
+        items = LeaveType.objects.filter(is_active=True)
+        return JsonResponse({'leave_types': [_serialize_leave_type(lt) for lt in items]})
+
+    role = _get_role(request.user)
+    if role != 'ADMIN':
+        return JsonResponse({'error': 'Only Admin can manage leave types.'}, status=403)
+
+    if request.method == 'POST':
+        try:
+            data = json.loads(request.body or '{}')
+        except json.JSONDecodeError:
+            return JsonResponse({'error': 'Invalid JSON'}, status=400)
+        name = (data.get('name') or '').strip()
+        code = (data.get('code') or '').strip().upper()
+        if not name or not code:
+            return JsonResponse({'error': 'Name and Code are required.'}, status=400)
+        if LeaveType.objects.filter(code=code).exists():
+            return JsonResponse({'error': f'Leave code "{code}" already exists.'}, status=400)
+        lt = LeaveType.objects.create(
+            name=name,
+            code=code,
+            annual_limit_hours=to_dec(data.get('annual_limit_hours', 40)),
+            is_paid=bool(data.get('is_paid', True)),
+        )
+        create_audit_log(request, 'LEAVE_TYPE_CREATED', f'Created leave type {lt.code} ({lt.name}), limit={lt.annual_limit_hours}h')
+        return JsonResponse({'leave_type': _serialize_leave_type(lt)}, status=201)
+
+    if not type_id:
+        return JsonResponse({'error': 'Leave type ID required'}, status=400)
+    try:
+        lt = LeaveType.objects.get(id=type_id)
+    except LeaveType.DoesNotExist:
+        return JsonResponse({'error': 'Leave type not found'}, status=404)
+
+    if request.method in ('PATCH', 'PUT'):
+        data = json.loads(request.body or '{}')
+        if 'name' in data:
+            lt.name = (data['name'] or '').strip() or lt.name
+        if 'annual_limit_hours' in data:
+            lt.annual_limit_hours = to_dec(data['annual_limit_hours'])
+        if 'is_paid' in data:
+            lt.is_paid = bool(data['is_paid'])
+        lt.save()
+        create_audit_log(request, 'LEAVE_TYPE_UPDATED', f'Updated leave type {lt.code} (limit={lt.annual_limit_hours}h)')
+        return JsonResponse({'leave_type': _serialize_leave_type(lt)})
+
+    if request.method == 'DELETE':
+        code = lt.code
+        lt.is_active = False
+        lt.save()
+        create_audit_log(request, 'LEAVE_TYPE_DELETED', f'Deactivated leave type {code}')
+        return JsonResponse({'ok': True})
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def leave_requests_view(request):
+    _ensure_default_leave_types()
+    if request.method == 'GET':
+        try:
+            year = int(request.GET.get('year', datetime.now().year))
+        except (TypeError, ValueError):
+            year = datetime.now().year
+
+        leave_types = list(LeaveType.objects.filter(is_active=True))
+        requests_qs = LeaveRequest.objects.select_related(
+            'employee', 'employee__site', 'leave_type', 'created_by', 'approved_by'
+        ).all()
+
+        approved_qs = LeaveRequest.objects.filter(status='APPROVED', start_date__year=year)
+        used_map = {}
+        for lr in approved_qs:
+            key = (lr.employee_id, lr.leave_type_id)
+            used_map[key] = used_map.get(key, Decimal('0.00')) + to_dec(lr.hours)
+
+        employees = Employee.objects.filter(is_active=True).select_related('site').order_by('full_name')
+        balances = []
+        for emp in employees:
+            type_balances = []
+            for lt in leave_types:
+                used = to_float(used_map.get((emp.id, lt.id), Decimal('0.00')))
+                limit_h = to_float(lt.annual_limit_hours)
+                remaining = round(max(0.0, limit_h - used), 2) if limit_h > 0 else None
+                type_balances.append({
+                    'leave_type_id': lt.id,
+                    'code': lt.code,
+                    'name': lt.name,
+                    'is_paid': lt.is_paid,
+                    'limit_hours': limit_h,
+                    'used_hours': round(used, 2),
+                    'remaining_hours': remaining,
+                })
+            balances.append({
+                'employee_id': emp.id,
+                'employee_name': emp.full_name,
+                'site_name': f"{emp.site.code} {emp.site.name}" if emp.site else 'Unassigned',
+                'balances': type_balances,
+            })
+
+        return JsonResponse({
+            'year': year,
+            'leave_types': [_serialize_leave_type(lt) for lt in leave_types],
+            'requests': [_serialize_leave_request(lr) for lr in requests_qs],
+            'balances': balances,
+        })
+
+    if request.method == 'POST':
+        if not request.user.is_authenticated:
+            return JsonResponse({'error': 'Authentication required'}, status=401)
+        try:
+            data = json.loads(request.body or '{}')
+        except json.JSONDecodeError:
+            return JsonResponse({'error': 'Invalid JSON'}, status=400)
+
+        emp_id = data.get('employee_id')
+        lt_id = data.get('leave_type_id')
+        start_str = data.get('start_date')
+        end_str = data.get('end_date') or start_str
+        hours = to_dec(data.get('hours', 8))
+        reason = (data.get('reason') or '').strip()
+
+        if not emp_id or not lt_id or not start_str:
+            return JsonResponse({'error': 'Employee, Leave Type, and Start Date are required.'}, status=400)
+        if hours <= 0:
+            return JsonResponse({'error': 'Leave hours must be greater than 0.'}, status=400)
+
+        try:
+            start_d = datetime.strptime(start_str, '%Y-%m-%d').date()
+            end_d = datetime.strptime(end_str, '%Y-%m-%d').date()
+        except ValueError:
+            return JsonResponse({'error': 'Invalid date format (YYYY-MM-DD expected).'}, status=400)
+        if end_d < start_d:
+            return JsonResponse({'error': 'End date cannot be earlier than start date.'}, status=400)
+
+        try:
+            emp = Employee.objects.get(id=emp_id)
+            lt = LeaveType.objects.get(id=lt_id, is_active=True)
+        except (Employee.DoesNotExist, LeaveType.DoesNotExist):
+            return JsonResponse({'error': 'Employee or Leave Type not found.'}, status=404)
+
+        if lt.annual_limit_hours > 0:
+            used = _compute_employee_leave_used(emp.id, lt.id, start_d.year)
+            remaining = lt.annual_limit_hours - used
+            if hours > remaining:
+                return JsonResponse({
+                    'error': f'Insufficient {lt.name} balance for {emp.full_name}. Remaining: {to_float(remaining)} hrs ({to_float(remaining)/8:.1f} days).'
+                }, status=400)
+
+        lr = LeaveRequest.objects.create(
+            employee=emp,
+            leave_type=lt,
+            start_date=start_d,
+            end_date=end_d,
+            hours=hours,
+            status='PENDING',
+            reason=reason,
+            created_by=request.user,
+        )
+        create_audit_log(
+            request,
+            'LEAVE_FILED',
+            f'{request.user.username} filed {lt.code} ({hours}h, {start_d} to {end_d}) for {emp.full_name}'
+        )
+        return JsonResponse({'request': _serialize_leave_request(lr)}, status=201)
+
+    return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+
+@csrf_exempt
+def leave_request_action_view(request, leave_id):
+    try:
+        lr = LeaveRequest.objects.select_related('employee', 'leave_type').get(id=leave_id)
+    except LeaveRequest.DoesNotExist:
+        return JsonResponse({'error': 'Leave request not found'}, status=404)
+
+    role = _get_role(request.user)
+
+    if request.method == 'DELETE':
+        if lr.status != 'PENDING' and role != 'ADMIN':
+            return JsonResponse({'error': 'Only Admin can delete processed leaves.'}, status=403)
+        desc = f'{lr.employee.full_name} {lr.leave_type.code} ({lr.hours}h)'
+        lr_start, lr_end = lr.start_date, lr.end_date
+        lr.delete()
+        for p in PayrollPeriod.objects.filter(status='OPEN', start_date__lte=lr_end, end_date__gte=lr_start):
+            _sync_approved_leaves_for_period(p)
+        create_audit_log(request, 'LEAVE_DELETED', f'Deleted leave request: {desc}')
+        return JsonResponse({'ok': True})
+
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required'}, status=405)
+
+    if role != 'ADMIN':
+        return JsonResponse({'error': 'Only Admin can approve or reject leave requests.'}, status=403)
+
+    data = json.loads(request.body or '{}')
+    action = (data.get('action') or '').lower()
+    if action not in ('approve', 'reject'):
+        return JsonResponse({'error': 'Invalid action. Use "approve" or "reject".'}, status=400)
+
+    if action == 'approve':
+        if lr.leave_type.annual_limit_hours > 0 and lr.status != 'APPROVED':
+            used = _compute_employee_leave_used(lr.employee_id, lr.leave_type_id, lr.start_date.year)
+            remaining = lr.leave_type.annual_limit_hours - used
+            if lr.hours > remaining:
+                return JsonResponse({
+                    'error': f'Cannot approve: {lr.employee.full_name} only has {to_float(remaining)} hrs remaining for {lr.leave_type.name}.'
+                }, status=400)
+        lr.status = 'APPROVED'
+        lr.approved_by = request.user
+        lr.approved_at = timezone.now()
+        lr.save()
+        create_audit_log(
+            request,
+            'LEAVE_APPROVED',
+            f'Admin {request.user.username} APPROVED {lr.leave_type.code} ({lr.hours}h) for {lr.employee.full_name}'
+        )
+    else:
+        lr.status = 'REJECTED'
+        lr.approved_by = request.user
+        lr.approved_at = timezone.now()
+        lr.save()
+        create_audit_log(
+            request,
+            'LEAVE_REJECTED',
+            f'Admin {request.user.username} REJECTED {lr.leave_type.code} ({lr.hours}h) for {lr.employee.full_name}'
+        )
+
+    for p in PayrollPeriod.objects.filter(status='OPEN', start_date__lte=lr.end_date, end_date__gte=lr.start_date):
+        _sync_approved_leaves_for_period(p)
+
+    return JsonResponse({'request': _serialize_leave_request(lr)})
+
+
+@csrf_exempt
+def apply_leaves_view(request, period_id):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required'}, status=405)
+
+    try:
+        period = PayrollPeriod.objects.get(id=period_id)
+    except PayrollPeriod.DoesNotExist:
+        return JsonResponse({'error': 'Payroll period not found'}, status=404)
+
+    if period.status == 'RELEASED':
+        return JsonResponse({'error': 'Cannot modify a RELEASED payroll batch.'}, status=400)
+
+    if not period.start_date or not period.end_date:
+        return JsonResponse({'error': 'Payroll period must have start_date and end_date.'}, status=400)
+
+    updated_count, matched_employees = _sync_approved_leaves_for_period(period)
+
+    create_audit_log(
+        request,
+        'LEAVES_APPLIED_TO_PAYROLL',
+        f'Applied approved paid leaves to batch {period.period_covered}: {updated_count} record(s) updated'
+    )
+
+    refreshed = PayrollRecord.objects.filter(period=period).select_related('employee', 'site', 'period')
+    return JsonResponse({
+        'ok': True,
+        'updated_count': updated_count,
+        'matched_employees': matched_employees,
+        'records': [serialize_record(r) for r in refreshed],
     })

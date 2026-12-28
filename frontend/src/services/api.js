@@ -1169,3 +1169,214 @@ export async function fetchThirteenthMonthApi(year = 2026) {
     rows,
   };
 }
+
+// ============================================================
+// Leave Management APIs (with localStorage fallback)
+// ============================================================
+const DEFAULT_LEAVE_TYPES = [
+  { id: 1, name: 'Sick Leave', code: 'SL', annual_limit_hours: 40, is_paid: true, is_active: true },
+  { id: 2, name: 'Vacation Leave', code: 'VL', annual_limit_hours: 40, is_paid: true, is_active: true },
+  { id: 3, name: 'Emergency Leave', code: 'EL', annual_limit_hours: 24, is_paid: true, is_active: true },
+  { id: 4, name: 'Leave Without Pay', code: 'LWOP', annual_limit_hours: 0, is_paid: false, is_active: true },
+];
+
+function ensureLeaveStore(store) {
+  if (!Array.isArray(store.leave_types) || store.leave_types.length === 0) {
+    store.leave_types = [...DEFAULT_LEAVE_TYPES];
+  }
+  if (!Array.isArray(store.leave_requests)) {
+    store.leave_requests = [];
+  }
+  return store;
+}
+
+async function apiJsonOrThrow(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export async function fetchLeavesApi(year = new Date().getFullYear()) {
+  try {
+    const res = await tryFetch(`/leaves/?year=${encodeURIComponent(year)}`);
+    if (res && Array.isArray(res.leave_types)) return res;
+  } catch {
+    // fallback below
+  }
+  const store = ensureLeaveStore(loadLocalStore());
+  saveLocalStore(store);
+  const activeTypes = store.leave_types.filter((t) => t.is_active !== false);
+  const usedMap = {};
+  store.leave_requests
+    .filter((r) => r.status === 'APPROVED' && String(r.start_date || '').startsWith(`${year}-`))
+    .forEach((r) => {
+      const k = `${r.employee_id}_${r.leave_type_id}`;
+      usedMap[k] = (usedMap[k] || 0) + (parseFloat(r.hours) || 0);
+    });
+
+  const siteLookup = {};
+  (store.sites || []).forEach((s) => { siteLookup[s.id] = `${s.code} ${s.name}`; });
+
+  const balances = (store.employees || [])
+    .filter((e) => e.is_active !== false)
+    .map((emp) => ({
+      employee_id: emp.id,
+      employee_name: emp.full_name,
+      site_name: siteLookup[emp.site_id] || 'Unassigned',
+      balances: activeTypes.map((lt) => {
+        const used = Math.round((usedMap[`${emp.id}_${lt.id}`] || 0) * 100) / 100;
+        const limit = parseFloat(lt.annual_limit_hours) || 0;
+        return {
+          leave_type_id: lt.id,
+          code: lt.code,
+          name: lt.name,
+          is_paid: lt.is_paid,
+          limit_hours: limit,
+          used_hours: used,
+          remaining_hours: limit > 0 ? Math.max(0, Math.round((limit - used) * 100) / 100) : null,
+        };
+      }),
+    }));
+
+  return {
+    year,
+    leave_types: activeTypes,
+    requests: store.leave_requests,
+    balances,
+  };
+}
+
+export async function createLeaveTypeApi(payload) {
+  try {
+    return await apiJsonOrThrow('/leave-types/', { method: 'POST', body: JSON.stringify(payload) });
+  } catch (err) {
+    if (err.message && !err.message.includes('Failed to fetch')) throw err;
+    const store = ensureLeaveStore(loadLocalStore());
+    const item = { id: Date.now(), ...payload, is_active: true };
+    store.leave_types.push(item);
+    saveLocalStore(store);
+    return { leave_type: item };
+  }
+}
+
+export async function updateLeaveTypeApi(typeId, payload) {
+  try {
+    return await apiJsonOrThrow(`/leave-types/${typeId}/`, { method: 'PATCH', body: JSON.stringify(payload) });
+  } catch (err) {
+    if (err.message && !err.message.includes('Failed to fetch')) throw err;
+    const store = ensureLeaveStore(loadLocalStore());
+    store.leave_types = store.leave_types.map((t) => (Number(t.id) === Number(typeId) ? { ...t, ...payload } : t));
+    saveLocalStore(store);
+    return { ok: true };
+  }
+}
+
+export async function deleteLeaveTypeApi(typeId) {
+  try {
+    return await apiJsonOrThrow(`/leave-types/${typeId}/`, { method: 'DELETE' });
+  } catch (err) {
+    if (err.message && !err.message.includes('Failed to fetch')) throw err;
+    const store = ensureLeaveStore(loadLocalStore());
+    store.leave_types = store.leave_types.map((t) => (Number(t.id) === Number(typeId) ? { ...t, is_active: false } : t));
+    saveLocalStore(store);
+    return { ok: true };
+  }
+}
+
+export async function createLeaveRequestApi(payload) {
+  try {
+    return await apiJsonOrThrow('/leaves/', { method: 'POST', body: JSON.stringify(payload) });
+  } catch (err) {
+    if (err.message && !err.message.includes('Failed to fetch')) throw err;
+    const store = ensureLeaveStore(loadLocalStore());
+    const emp = store.employees.find((e) => Number(e.id) === Number(payload.employee_id));
+    const lt = store.leave_types.find((t) => Number(t.id) === Number(payload.leave_type_id));
+    const site = store.sites.find((s) => Number(s.id) === Number(emp?.site_id));
+    const req = {
+      id: Date.now(),
+      employee_id: emp?.id,
+      employee_name: emp?.full_name || 'Employee',
+      site_name: site ? `${site.code} ${site.name}` : 'Unassigned',
+      leave_type_id: lt?.id,
+      leave_type_name: lt?.name || '',
+      leave_type_code: lt?.code || '',
+      is_paid: lt?.is_paid ?? true,
+      start_date: payload.start_date,
+      end_date: payload.end_date || payload.start_date,
+      hours: parseFloat(payload.hours) || 8,
+      status: 'PENDING',
+      reason: payload.reason || '',
+      created_by: 'hr_staff',
+      approved_by: '',
+      created_at: new Date().toISOString(),
+    };
+    store.leave_requests.unshift(req);
+    saveLocalStore(store);
+    return { request: req };
+  }
+}
+
+export async function actionLeaveRequestApi(leaveId, action) {
+  const method = action === 'delete' ? 'DELETE' : 'POST';
+  try {
+    return await apiJsonOrThrow(`/leaves/${leaveId}/action/`, {
+      method,
+      body: method === 'POST' ? JSON.stringify({ action }) : undefined,
+    });
+  } catch (err) {
+    if (err.message && !err.message.includes('Failed to fetch')) throw err;
+    const store = ensureLeaveStore(loadLocalStore());
+    if (action === 'delete') {
+      store.leave_requests = store.leave_requests.filter((r) => Number(r.id) !== Number(leaveId));
+    } else {
+      store.leave_requests = store.leave_requests.map((r) =>
+        Number(r.id) === Number(leaveId)
+          ? { ...r, status: action === 'approve' ? 'APPROVED' : 'REJECTED', approved_by: 'admin' }
+          : r
+      );
+    }
+    saveLocalStore(store);
+    return { ok: true };
+  }
+}
+
+export async function applyPeriodLeavesApi(periodId) {
+  try {
+    const res = await apiJsonOrThrow(`/periods/${periodId}/apply-leaves/`, { method: 'POST' });
+    if (res?.records) {
+      const store = loadLocalStore();
+      const map = {};
+      res.records.forEach((r) => { map[r.id] = r; });
+      store.records = (store.records || []).map((r) => map[r.id] || r);
+      saveLocalStore(store);
+    }
+    return res;
+  } catch (err) {
+    if (err.message && !err.message.includes('Failed to fetch')) throw err;
+    const store = ensureLeaveStore(loadLocalStore());
+    const period = (store.periods || []).find((p) => Number(p.id) === Number(periodId));
+    if (!period) throw new Error('Payroll period not found.');
+    const empHrs = {};
+    store.leave_requests
+      .filter((r) => r.status === 'APPROVED' && r.is_paid && r.start_date <= period.end_date && r.end_date >= period.start_date)
+      .forEach((r) => {
+        empHrs[r.employee_id] = (empHrs[r.employee_id] || 0) + (parseFloat(r.hours) || 0);
+      });
+    let updatedCount = 0;
+    store.records = (store.records || []).map((r) => {
+      if (Number(r.period_id) !== Number(periodId)) return r;
+      const hrs = empHrs[r.employee_id] || 0;
+      if ((parseFloat(r.leave_hours) || 0) !== hrs) updatedCount += 1;
+      return computeRecordFormulas({ ...r, leave_hours: hrs }, store.benefit_config);
+    });
+    saveLocalStore(store);
+    return { ok: true, updated_count: updatedCount, matched_employees: Object.keys(empHrs).length, records: store.records.filter((r) => Number(r.period_id) === Number(periodId)) };
+  }
+}

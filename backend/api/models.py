@@ -179,6 +179,10 @@ class PayrollRecord(models.Model):
     paid_holiday_days = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
     paid_holiday_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
 
+    # Approved Paid Leave
+    leave_hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
+    leave_pay = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+
     # Additions before Gross
     sss_rate = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     gcash_charge = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
@@ -234,6 +238,7 @@ class PayrollRecord(models.Model):
         self.spec_holiday_amount = (d_rate * cfg.spec_holiday_multiplier * Decimal(str(self.spec_holiday_days or 0))).quantize(Decimal('0.01'))
         self.spec_holiday_ot_amount = (hourly_rate * cfg.spec_holiday_ot_multiplier * Decimal(str(self.spec_holiday_ot_hours or 0))).quantize(Decimal('0.01'))
         self.paid_holiday_amount = (d_rate * Decimal(str(self.paid_holiday_days or 0))).quantize(Decimal('0.01'))
+        self.leave_pay = (hourly_rate * Decimal(str(self.leave_hours or 0))).quantize(Decimal('0.01'))
 
         self.gross_pay = (
             self.regular_amount
@@ -246,6 +251,7 @@ class PayrollRecord(models.Model):
             + self.spec_holiday_amount
             + self.spec_holiday_ot_amount
             + self.paid_holiday_amount
+            + self.leave_pay
             + Decimal(str(self.sss_rate or 0))
             + Decimal(str(self.gcash_charge or 0))
         ).quantize(Decimal('0.01'))
@@ -319,3 +325,48 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} - {self.created_at}"
+
+
+class LeaveType(models.Model):
+    name = models.CharField(max_length=100)
+    code = models.CharField(max_length=20, unique=True)
+    annual_limit_hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('40.00'))
+    is_paid = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class LeaveRequest(models.Model):
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('APPROVED', 'Approved'),
+        ('REJECTED', 'Rejected'),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='leave_requests')
+    leave_type = models.ForeignKey(LeaveType, on_delete=models.CASCADE, related_name='requests')
+    start_date = models.DateField()
+    end_date = models.DateField()
+    hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('8.00'))
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    reason = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='filed_leaves'
+    )
+    approved_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_leaves'
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.employee.full_name} - {self.leave_type.code} ({self.status})"

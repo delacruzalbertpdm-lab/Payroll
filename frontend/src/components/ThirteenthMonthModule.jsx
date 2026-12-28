@@ -137,7 +137,7 @@ export default function ThirteenthMonthModule({ sites }) {
         <div class="slip">
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #0f172a;padding-bottom:5px;margin-bottom:6px">
             <div>
-              <div style="font-weight:800;font-size:11px;color:#0f172a">BUILDCORE CONSTRUCTION</div>
+              <div style="font-weight:800;font-size:11px;color:#0f172a">G.F FABIAN CONSTRUCTION</div>
               <div style="font-weight:700;font-size:9.5px;color:#059669">13TH MONTH PAY SLIP (${year})</div>
             </div>
             <div style="text-align:right;font-size:9px;color:#475569">
@@ -669,7 +669,7 @@ export default function ThirteenthMonthModule({ sites }) {
                           >
                             <div>
                               <div style={{ fontWeight: 800, fontSize: 11, color: '#0f172a' }}>
-                                BUILDCORE CONSTRUCTION
+                                G.F FABIAN CONSTRUCTION
                               </div>
                               <div style={{ fontWeight: 700, fontSize: 9.5, color: '#059669' }}>
                                 13TH MONTH PAY SLIP ({year})

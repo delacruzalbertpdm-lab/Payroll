@@ -25,5 +25,10 @@ urlpatterns = [
     path('users/', views.users_view, name='users'),
     path('users/<int:user_id>/', views.users_view, name='user-detail'),
     path('thirteenth-month/', views.thirteenth_month_view, name='thirteenth-month'),
+    path('leave-types/', views.leave_types_view, name='leave-types'),
+    path('leave-types/<int:type_id>/', views.leave_types_view, name='leave-type-detail'),
+    path('leaves/', views.leave_requests_view, name='leave-requests'),
+    path('leaves/<int:leave_id>/action/', views.leave_request_action_view, name='leave-request-action'),
+    path('periods/<int:period_id>/apply-leaves/', views.apply_leaves_view, name='apply-leaves'),
 ]
 

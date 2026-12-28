@@ -21,6 +21,7 @@ import {
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
+  CalendarCheck2,
 } from 'lucide-react';
 
 import {
@@ -63,6 +64,7 @@ import AuditLogModule from './components/AuditLogModule';
 import StaffAccountsModule from './components/StaffAccountsModule';
 import PayrollBatchesModule from './components/PayrollBatchesModule';
 import ThirteenthMonthModule from './components/ThirteenthMonthModule';
+import LeaveModule from './components/LeaveModule';
 import DashboardView from './components/DashboardView';
 import Login from './components/Login';
 import './auth.css';
@@ -409,15 +411,22 @@ export default function App() {
         <div className="brand-box">
           {!sidebarCollapsed && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
-              <div className="brand-icon" style={{ flexShrink: 0 }}>
-                <HardHat size={20} />
+              <div
+                className="brand-icon"
+                style={{ flexShrink: 0, overflow: 'hidden', background: '#00004d', padding: 0 }}
+              >
+                <img
+                  src="/gf-fabian-logo.png"
+                  alt="G.F Fabian Construction"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div className="brand-title" style={{ fontSize: 13.5, whiteSpace: 'nowrap' }}>
-                  BUILDCORE PAYROLL
+                <div className="brand-title" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                  G.F FABIAN
                 </div>
-                <div className="brand-sub" style={{ whiteSpace: 'nowrap' }}>
-                  Construction Payroll ERP
+                <div className="brand-sub" style={{ fontSize: 10.5, whiteSpace: 'nowrap' }}>
+                  CONSTRUCTION • Payroll
                 </div>
               </div>
             </div>
@@ -617,6 +626,17 @@ export default function App() {
                 {!sidebarCollapsed && <span>Holiday Calendar</span>}
               </span>
               {!sidebarCollapsed && <span className="nav-badge">{holidays.length}</span>}
+            </button>
+
+            <button
+              className={`nav-btn ${activeTab === 'leaves' ? 'active' : ''}`}
+              title="Leave Management"
+              onClick={() => setActiveTab('leaves')}
+            >
+              <span className="nav-btn-left">
+                <CalendarCheck2 size={17} />
+                {!sidebarCollapsed && <span>Leave Management</span>}
+              </span>
             </button>
           </div>
         )}
@@ -835,6 +855,21 @@ export default function App() {
               )}
 
               {activeTab === 'thirteenth' && <ThirteenthMonthModule sites={sites} />}
+
+              {activeTab === 'leaves' && (
+                <LeaveModule
+                  employees={employees}
+                  activePeriod={activePeriod}
+                  userRole={userRole}
+                  onLeavesApplied={(updatedRecords) => {
+                    if (Array.isArray(updatedRecords) && updatedRecords.length) {
+                      const map = {};
+                      updatedRecords.forEach((r) => { map[r.id] = r; });
+                      setRecords((prev) => prev.map((r) => map[r.id] || r));
+                    }
+                  }}
+                />
+              )}
 
               {activeTab === 'staff' && userRole === 'ADMIN' && <StaffAccountsModule />}
               {activeTab === 'audit' && userRole === 'ADMIN' && <AuditLogModule />}

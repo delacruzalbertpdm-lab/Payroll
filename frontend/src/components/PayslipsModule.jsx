@@ -301,6 +301,12 @@ export default function PayslipsModule({
                       <span className="mono">{fmt(r.paid_holiday_amount)}</span>
                     </div>
                   )}
+                  {(r.leave_pay || 0) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <span>Paid Leave ({r.leave_hours} hrs)</span>
+                      <span className="mono">{fmt(r.leave_pay)}</span>
+                    </div>
+                  )}
                   {r.sss_rate > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                       <span>SSS Rate</span>

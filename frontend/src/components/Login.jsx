@@ -27,8 +27,20 @@ export default function Login({ onLogin, notice = '' }) {
     <div className="auth-container">
       <div className="auth-topbar" />
       <form className="auth-card" onSubmit={handleSubmit}>
-        <h1>BUILDCORE PAYROLL</h1>
-        <p>Login to your account</p>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+          <img
+            src="/gf-fabian-logo.png"
+            alt="G.F Fabian Construction"
+            style={{
+              height: 54,
+              borderRadius: 8,
+              objectFit: 'contain',
+              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.16)',
+            }}
+          />
+        </div>
+        <h1>G.F FABIAN CONSTRUCTION</h1>
+        <p>Payroll System • Login to your account</p>
 
         {error && <div className="auth-error">{error}</div>}
         {!error && notice && (

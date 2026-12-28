@@ -568,6 +568,9 @@ export default function PayrollSheetView({
                 <th colSpan={showFullColumns ? 8 : 4} style={{ background: '#6d28d9' }}>
                   HOLIDAY (REGULAR &amp; SPECIAL)
                 </th>
+                <th colSpan={2} style={{ background: '#0f766e' }}>
+                  PAID LEAVE
+                </th>
                 <th rowSpan={2}>SSS RATE</th>
                 <th rowSpan={2}>GCASH CHARGE</th>
                 <th rowSpan={2} style={{ background: '#0369a1' }}>
@@ -624,6 +627,8 @@ export default function PayrollSheetView({
                     <th>AMOUNT</th>
                   </>
                 )}
+                <th title="Approved Paid Leave Hours (synced from Leave Module)">LEAVE (HRS)</th>
+                <th>AMOUNT</th>
                 {/* Deductions */}
                 <th>TOTAL OFFICE VALE</th>
                 <th>VALE DEDUCTION</th>
@@ -906,6 +911,12 @@ export default function PayrollSheetView({
                         </td>
                       </>
                     )}
+                    <td className="mono" style={{ textAlign: 'center', color: (r.leave_hours || 0) > 0 ? '#0f766e' : '#94a3b8', fontWeight: (r.leave_hours || 0) > 0 ? 700 : 400 }}>
+                      {r.leave_hours || 0}
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right', fontWeight: 600, color: (r.leave_pay || 0) > 0 ? '#0f766e' : undefined }}>
+                      {fmt(r.leave_pay)}
+                    </td>
 
                     {/* SSS Rate */}
                     <td style={{ textAlign: 'right' }}>
@@ -1306,6 +1317,12 @@ export default function PayrollSheetView({
                       </td>
                     </>
                   )}
+                  <td className="mono" style={{ textAlign: 'center' }}>
+                    {fmt(sum('leave_hours'))}
+                  </td>
+                  <td className="mono" style={{ textAlign: 'right' }}>
+                    {fmt(sum('leave_pay'))}
+                  </td>
                   <td className="mono" style={{ textAlign: 'right' }}>
                     {fmt(sum('sss_rate'))}
                   </td>
