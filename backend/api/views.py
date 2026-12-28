@@ -400,6 +400,20 @@ def employees_view(request, emp_id=None):
 
         emp.save()
 
+        # Sync updated rate, payment method, or Office Vale to OPEN payroll records
+        if any(k in data for k in ('daily_rate', 'payment_method', 'total_office_vale', 'default_office_vale_deduction')):
+            open_recs = PayrollRecord.objects.filter(employee=emp, period__status='OPEN')
+            for rec in open_recs:
+                if 'daily_rate' in data:
+                    rec.daily_rate = emp.daily_rate
+                if 'payment_method' in data:
+                    rec.payment_method = emp.payment_method
+                if 'total_office_vale' in data:
+                    rec.total_office_vale = emp.total_office_vale
+                if 'default_office_vale_deduction' in data:
+                    rec.office_vale_deduction = emp.default_office_vale_deduction
+                rec.save()
+
         create_audit_log(
             request,
             'Updated Employee',

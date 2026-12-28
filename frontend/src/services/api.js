@@ -285,8 +285,14 @@ export async function updateEmployeeApi(empId, payload) {
 
   const updatedEmp = store.employees.find((e) => Number(e.id) === Number(empId));
 
-  // Sync updated daily_rate or payment_method to active payroll records
-  if (updatedEmp && (payload.daily_rate !== undefined || payload.payment_method !== undefined)) {
+  // Sync updated daily_rate, payment_method, or Office Vale to active payroll records
+  if (
+    updatedEmp &&
+    (payload.daily_rate !== undefined ||
+      payload.payment_method !== undefined ||
+      payload.total_office_vale !== undefined ||
+      payload.default_office_vale_deduction !== undefined)
+  ) {
     store.records = store.records.map((r) => {
       if (Number(r.employee_id) !== Number(empId)) return r;
       return computeRecordFormulas(
@@ -294,6 +300,14 @@ export async function updateEmployeeApi(empId, payload) {
           ...r,
           daily_rate: payload.daily_rate !== undefined ? parseFloat(payload.daily_rate) || 0 : r.daily_rate,
           payment_method: payload.payment_method !== undefined ? payload.payment_method : r.payment_method,
+          total_office_vale:
+            payload.total_office_vale !== undefined
+              ? parseFloat(payload.total_office_vale) || 0
+              : r.total_office_vale,
+          office_vale_deduction:
+            payload.default_office_vale_deduction !== undefined
+              ? parseFloat(payload.default_office_vale_deduction) || 0
+              : r.office_vale_deduction,
         },
         cfg
       );

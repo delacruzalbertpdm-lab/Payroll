@@ -22,6 +22,7 @@ import {
   actionLeaveRequestApi,
   applyPeriodLeavesApi,
 } from '../services/api';
+import ConfirmModal from './ConfirmModal';
 
 export default function LeaveModule({
   employees = [],
@@ -41,6 +42,7 @@ export default function LeaveModule({
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
 
   // File Leave Modal
   const [showFileModal, setShowFileModal] = useState(false);
@@ -167,7 +169,7 @@ export default function LeaveModule({
     }
   };
 
-  const handleAction = async (leaveId, action) => {
+  const executeAction = async (leaveId, action) => {
     setFeedback(null);
     try {
       await actionLeaveRequestApi(leaveId, action);
@@ -196,6 +198,26 @@ export default function LeaveModule({
     }
   };
 
+  const handleAction = (leaveId, action, label = '') => {
+    if (action === 'delete' || action === 'reject') {
+      setConfirmState({
+        title: action === 'delete' ? 'Delete Leave Request' : 'Reject Leave Request',
+        message:
+          action === 'delete'
+            ? `Are you sure you want to delete this leave request${label ? ` (${label})` : ''}? If it was approved, it will also be removed from the active payroll.`
+            : `Are you sure you want to reject this leave request${label ? ` (${label})` : ''}?`,
+        confirmText: action === 'delete' ? 'Yes, Delete' : 'Yes, Reject',
+        variant: 'danger',
+        onConfirm: () => {
+          setConfirmState(null);
+          executeAction(leaveId, action);
+        },
+      });
+      return;
+    }
+    executeAction(leaveId, action);
+  };
+
   const handleSaveType = async (e) => {
     e.preventDefault();
     setFeedback(null);
@@ -222,14 +244,23 @@ export default function LeaveModule({
     }
   };
 
-  const handleDeleteType = async (typeId) => {
-    try {
-      await deleteLeaveTypeApi(typeId);
-      setFeedback({ type: 'success', text: 'Leave type removed.' });
-      await loadLeaves(year);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Could not remove leave type.' });
-    }
+  const handleDeleteType = (lt) => {
+    setConfirmState({
+      title: 'Delete Leave Type',
+      message: `Are you sure you want to remove "${lt.code} - ${lt.name}"?`,
+      confirmText: 'Yes, Delete',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          await deleteLeaveTypeApi(lt.id);
+          setFeedback({ type: 'success', text: 'Leave type removed.' });
+          await loadLeaves(year);
+        } catch (err) {
+          setFeedback({ type: 'error', text: err.message || 'Could not remove leave type.' });
+        }
+      },
+    });
   };
 
   const handleApplyToPayroll = async () => {
@@ -533,7 +564,7 @@ export default function LeaveModule({
                                 <button
                                   className="btn btn-sm"
                                   style={{ padding: '4px 10px', fontSize: 11, background: '#ffe4e6', color: '#be123c' }}
-                                  onClick={() => handleAction(r.id, 'reject')}
+                                  onClick={() => handleAction(r.id, 'reject', `${r.employee_name} • ${r.leave_type_code}`)}
                                 >
                                   <XCircle size={12} /> Reject
                                 </button>
@@ -543,7 +574,7 @@ export default function LeaveModule({
                               <button
                                 className="btn btn-danger-ghost btn-sm"
                                 title="Delete leave request"
-                                onClick={() => handleAction(r.id, 'delete')}
+                                onClick={() => handleAction(r.id, 'delete', `${r.employee_name} • ${r.leave_type_code}`)}
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -652,7 +683,7 @@ export default function LeaveModule({
                               <button
                                 className="btn btn-danger-ghost btn-sm"
                                 title="Remove leave type"
-                                onClick={() => handleDeleteType(lt.id)}
+                                onClick={() => handleDeleteType(lt)}
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -895,6 +926,16 @@ export default function LeaveModule({
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
 
       {/* Floating Action Button (File Leave Request) */}
       <button

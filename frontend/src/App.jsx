@@ -65,6 +65,7 @@ import StaffAccountsModule from './components/StaffAccountsModule';
 import PayrollBatchesModule from './components/PayrollBatchesModule';
 import ThirteenthMonthModule from './components/ThirteenthMonthModule';
 import LeaveModule from './components/LeaveModule';
+import ConfirmModal from './components/ConfirmModal';
 import DashboardView from './components/DashboardView';
 import Login from './components/Login';
 import './auth.css';
@@ -95,6 +96,10 @@ export default function App() {
   const [logoutReason, setLogoutReason] = useState('');
   const lastActivityRef = useRef(Date.now());
   const [holidayToast, setHolidayToast] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+
+  const askConfirm = (config) => setConfirmState(config);
+  const closeConfirm = () => setConfirmState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem('buildcore_sidebar_collapsed') === 'true'
   );
@@ -277,10 +282,20 @@ export default function App() {
     setSites((prev) => prev.map((s) => (Number(s.id) === Number(siteId) ? updated : s)));
   };
 
-  const handleDeleteSite = async (siteId) => {
-    await deleteSiteApi(siteId);
-    setSites((prev) => prev.filter((s) => Number(s.id) !== Number(siteId)));
-    setRecords((prev) => prev.filter((r) => Number(r.site_id) !== Number(siteId)));
+  const handleDeleteSite = (siteId) => {
+    const site = sites.find((s) => Number(s.id) === Number(siteId));
+    askConfirm({
+      title: 'Delete Project Site',
+      message: `Are you sure you want to delete "${site ? `${site.code} ${site.name}` : 'this site'}"? All payroll records linked to this site will also be removed.`,
+      confirmText: 'Yes, Delete Site',
+      variant: 'danger',
+      onConfirm: async () => {
+        closeConfirm();
+        await deleteSiteApi(siteId);
+        setSites((prev) => prev.filter((s) => Number(s.id) !== Number(siteId)));
+        setRecords((prev) => prev.filter((r) => Number(r.site_id) !== Number(siteId)));
+      },
+    });
   };
 
   const handleCreateEmployee = async (payload) => {
@@ -300,10 +315,20 @@ export default function App() {
     }
   };
 
-  const handleDeleteEmployee = async (empId) => {
-    await deleteEmployeeApi(empId);
-    setEmployees((prev) => prev.filter((e) => Number(e.id) !== Number(empId)));
-    setRecords((prev) => prev.filter((r) => Number(r.employee_id) !== Number(empId)));
+  const handleDeleteEmployee = (empId) => {
+    const emp = employees.find((e) => Number(e.id) === Number(empId));
+    askConfirm({
+      title: 'Delete Employee',
+      message: `Are you sure you want to remove "${emp?.full_name || 'this employee'}"? This will also remove their payroll entries in the active batch.`,
+      confirmText: 'Yes, Delete Employee',
+      variant: 'danger',
+      onConfirm: async () => {
+        closeConfirm();
+        await deleteEmployeeApi(empId);
+        setEmployees((prev) => prev.filter((e) => Number(e.id) !== Number(empId)));
+        setRecords((prev) => prev.filter((r) => Number(r.employee_id) !== Number(empId)));
+      },
+    });
   };
 
   const handleSaveBenefitsConfig = async (payload) => {
@@ -326,14 +351,33 @@ export default function App() {
     }
   };
 
-  const handleDeleteRecord = async (recordId) => {
-    await deleteRecordApi(recordId);
-    setRecords((prev) => prev.filter((r) => Number(r.id) !== Number(recordId)));
+  const handleDeleteRecord = (recordId) => {
+    const rec = records.find((r) => Number(r.id) === Number(recordId));
+    askConfirm({
+      title: 'Remove Payroll Entry',
+      message: `Are you sure you want to delete the payroll record for "${rec?.employee_name || 'this worker'}"?`,
+      confirmText: 'Yes, Remove Entry',
+      variant: 'danger',
+      onConfirm: async () => {
+        closeConfirm();
+        await deleteRecordApi(recordId);
+        setRecords((prev) => prev.filter((r) => Number(r.id) !== Number(recordId)));
+      },
+    });
   };
 
   const handleResetDemo = () => {
-    resetToSampleExcelData();
-    loadData();
+    askConfirm({
+      title: 'Reset Excel Data',
+      message: 'Are you sure you want to reset local payroll data back to the default sample Excel dataset? Any unsaved local edits will be overwritten.',
+      confirmText: 'Yes, Reset Data',
+      variant: 'warning',
+      onConfirm: () => {
+        closeConfirm();
+        resetToSampleExcelData();
+        loadData();
+      },
+    });
   };
 
   const handleJumpToSite = (siteId) => {
@@ -351,9 +395,19 @@ export default function App() {
     setHolidays(nextHolidays);
   };
 
-  const handleDeleteHoliday = async (holidayId) => {
-    const nextHolidays = await deleteHolidayApi(holidayId);
-    setHolidays(nextHolidays);
+  const handleDeleteHoliday = (holidayId) => {
+    const hol = holidays.find((h) => Number(h.id) === Number(holidayId));
+    askConfirm({
+      title: 'Delete Holiday',
+      message: `Are you sure you want to delete "${hol ? `${hol.name} (${hol.date})` : 'this holiday'}" from the calendar?`,
+      confirmText: 'Yes, Delete Holiday',
+      variant: 'danger',
+      onConfirm: async () => {
+        closeConfirm();
+        const nextHolidays = await deleteHolidayApi(holidayId);
+        setHolidays(nextHolidays);
+      },
+    });
   };
 
   const handleApplyPeriodHolidays = async () => {
@@ -732,7 +786,21 @@ export default function App() {
               <RotateCcw size={13} /> Reset Excel Data
             </button>
 
-            <button className="btn btn-outline btn-sm" onClick={handleLogout}>
+            <button
+              className="btn btn-outline btn-sm"
+              onClick={() =>
+                askConfirm({
+                  title: 'Log Out of System',
+                  message: 'Are you sure you want to log out of your current session?',
+                  confirmText: 'Yes, Log Out',
+                  variant: 'warning',
+                  onConfirm: () => {
+                    closeConfirm();
+                    handleLogout();
+                  },
+                })
+              }
+            >
               Logout
             </button>
           </div>
@@ -877,6 +945,16 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmText={confirmState?.confirmText}
+        variant={confirmState?.variant}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={closeConfirm}
+      />
 
       {holidayToast && (
         <div className={`holiday-toast no-print ${holidayToast.status === 'done' ? 'done' : ''}`}>
