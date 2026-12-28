@@ -3,6 +3,7 @@ import json
 from decimal import Decimal
 from datetime import datetime, timedelta
 from django.core.management import call_command
+from django.db import connection
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils import timezone
@@ -2037,6 +2038,42 @@ def backup_restore_action_view(request):
     return JsonResponse({'ok': True})
 
 
+def _build_sql_dump():
+    if connection.vendor == 'sqlite':
+        connection.ensure_connection()
+        return '\n'.join(connection.connection.iterdump()) + '\n'
+
+    lines = [
+        '-- G.F FABIAN CONSTRUCTION Payroll Full SQL Backup',
+        f'-- Generated: {timezone.now().isoformat()}',
+        'BEGIN;',
+    ]
+    tables = [
+        t for t in connection.introspection.table_names()
+        if t == 'auth_user' or t.startswith('api_')
+    ]
+    with connection.cursor() as cursor:
+        for tbl in tables:
+            cursor.execute(f'SELECT * FROM "{tbl}"')
+            cols = [col[0] for col in cursor.description]
+            col_list = ', '.join(f'"{c}"' for c in cols)
+            for row in cursor.fetchall():
+                vals = []
+                for v in row:
+                    if v is None:
+                        vals.append('NULL')
+                    elif isinstance(v, bool):
+                        vals.append('TRUE' if v else 'FALSE')
+                    elif isinstance(v, (int, float, Decimal)):
+                        vals.append(str(v))
+                    else:
+                        escaped = str(v).replace("'", "''")
+                        vals.append(f"'{escaped}'")
+                lines.append(f'INSERT INTO "{tbl}" ({col_list}) VALUES ({", ".join(vals)});')
+    lines.append('COMMIT;')
+    return '\n'.join(lines) + '\n'
+
+
 @csrf_exempt
 def download_database_backup_view(request):
     if request.method != 'GET':
@@ -2046,15 +2083,25 @@ def download_database_backup_view(request):
     if role != 'ADMIN':
         return JsonResponse({'error': 'Admin access only.'}, status=403)
 
+    fmt = (request.GET.get('format') or 'json').lower()
+    timestamp = timezone.now().strftime('%Y-%m-%d_%H%M')
+
+    if fmt == 'sql':
+        sql_text = _build_sql_dump()
+        filename = f'gf_fabian_payroll_db_backup_{timestamp}.sql'
+        create_audit_log(request, 'Downloaded SQL Database Backup', f'Exported SQL backup: {filename}')
+        response = HttpResponse(sql_text, content_type='application/sql; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+
     buf = io.StringIO()
     call_command('dumpdata', 'api', 'auth.user', indent=2, stdout=buf)
-    timestamp = timezone.now().strftime('%Y-%m-%d_%H%M')
     filename = f'gf_fabian_payroll_db_backup_{timestamp}.json'
 
     create_audit_log(
         request,
-        'Downloaded Full Database Backup',
-        f'Exported full database backup: {filename}'
+        'Downloaded JSON Database Backup',
+        f'Exported JSON backup: {filename}'
     )
 
     response = HttpResponse(buf.getvalue(), content_type='application/json; charset=utf-8')

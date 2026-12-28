@@ -43,11 +43,11 @@ async function tryFetch(path, options = {}) {
   const timeout = setTimeout(() => controller.abort(), 1800);
   try {
     const res = await fetch(`${API_BASE}${path}`, {
-  headers: { 'Content-Type': 'application/json' },
-  credentials: 'include',
-  signal: controller.signal,
-  ...options,
-});
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      signal: controller.signal,
+      ...options,
+    });
     clearTimeout(timeout);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -1406,8 +1406,8 @@ export async function backupRestoreActionApi(payload) {
   });
 }
 
-export async function downloadDatabaseBackupApi() {
-  const res = await fetch(`${API_BASE}/backup-restore/download/`, {
+async function triggerBackupDownload(format) {
+  const res = await fetch(`${API_BASE}/backup-restore/download/?format=${encodeURIComponent(format)}`, {
     method: 'GET',
     credentials: 'include',
   });
@@ -1418,7 +1418,7 @@ export async function downloadDatabaseBackupApi() {
   const blob = await res.blob();
   const disposition = res.headers.get('Content-Disposition') || '';
   const match = disposition.match(/filename="?([^"]+)"?/i);
-  const filename = match ? match[1] : `gf_fabian_payroll_db_backup_${new Date().toISOString().slice(0, 10)}.json`;
+  const filename = match ? match[1] : `gf_fabian_payroll_db_backup_${new Date().toISOString().slice(0, 10)}.${format}`;
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -1428,4 +1428,11 @@ export async function downloadDatabaseBackupApi() {
   a.remove();
   URL.revokeObjectURL(url);
   return filename;
+}
+
+export async function downloadDatabaseBackupApi() {
+  const jsonFile = await triggerBackupDownload('json');
+  await new Promise((r) => setTimeout(r, 300));
+  const sqlFile = await triggerBackupDownload('sql');
+  return { jsonFile, sqlFile };
 }

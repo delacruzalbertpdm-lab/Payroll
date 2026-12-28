@@ -33,8 +33,8 @@ export default function BackupRestoreModule({ onRestored }) {
     setDownloading(true);
     setFeedback(null);
     try {
-      const filename = await downloadDatabaseBackupApi();
-      setFeedback({ type: 'success', text: `Full database backup downloaded: ${filename}` });
+      const { jsonFile, sqlFile } = await downloadDatabaseBackupApi();
+      setFeedback({ type: 'success', text: `Downloaded database backups: ${jsonFile} & ${sqlFile}` });
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || 'Failed to download database backup.' });
     } finally {
@@ -268,9 +268,9 @@ export default function BackupRestoreModule({ onRestored }) {
               className="btn btn-primary btn-sm"
               onClick={handleDownloadDb}
               disabled={downloading}
-              title="Download full database backup (.json)"
+              title="Download full database backup (.json and .sql)"
             >
-              <Download size={13} /> {downloading ? 'Downloading...' : 'Download Database'}
+              <Download size={13} /> {downloading ? 'Downloading...' : 'Download DB (JSON + SQL)'}
             </button>
           </div>
         </div>
